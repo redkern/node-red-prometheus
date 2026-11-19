@@ -78,3 +78,34 @@ test('invalid options throw', () => {
   assert.throws(() => createListener({ host: '0.0.0.0', port: 1, auth: { mode: 'token', token: '' }, log, render }), /auth/);
   assert.throws(() => createListener({ host: '0.0.0.0', port: 1, auth: undefined, log, render }), /auth/);
 });
+
+test('handle() turns an unexpected dispatch failure into a logged 500', async () => {
+  const errors = [];
+  const listener = createListener({ host: '127.0.0.1', port: 1, auth: { mode: 'none' }, log: { error: (message, meta) => errors.push(meta.key) }, render: async () => ({}) });
+  const written = [];
+  const response = {
+    headersSent: false,
+    writeHead(status) { written.push(status); },
+    end() {}
+  };
+  await listener.handle({ url: 'http://[broken', method: 'GET', headers: {} }, response);
+  assert.deepEqual(written, [500]);
+  assert.deepEqual(errors, ['SCRAPE_DISPATCH_FAILED']);
+  const sent = { headersSent: true, writeHead() { throw new Error('must not write'); }, end() {} };
+  await listener.handle({ url: 'http://[broken', method: 'GET', headers: {} }, sent);
+});
+
+test('close() force-closes connections that outlive its timeout', async () => {
+  let release;
+  const listener = await start({
+    port: 19606,
+    auth: { mode: 'none' },
+    render: () => new Promise((resolve) => { release = () => resolve({ status: 200, body: '', contentType: 'text/plain' }); })
+  });
+  const pending = fetch('http://127.0.0.1:19606/metrics').catch((error) => error);
+  while (!release) await new Promise((resolve) => setTimeout(resolve, 10));
+  await listener.close(20);
+  assert.equal(listener.listening, false);
+  release();
+  assert.ok(await pending);
+});

@@ -48,7 +48,7 @@
   "scripts": {
     "test": "node --unhandled-rejections=strict --test test/unit/*.test.js",
     "test:integration": "node --unhandled-rejections=strict --test test/integration/*.test.js",
-    "test:coverage": "c8 --check-coverage --lines 90 --branches 85 --functions 90 --include='lib/**/*.js' --include='nodes/*.js' node --unhandled-rejections=strict --test test/unit/*.test.js test/integration/*.test.js",
+    "test:coverage": "c8 --check-coverage --lines 100 --statements 100 --branches 85 --functions 90 --include='lib/**/*.js' --include='nodes/*.js' node --unhandled-rejections=strict --test test/unit/*.test.js test/integration/*.test.js",
     "lint": "node scripts/check-syntax.js",
     "check:pack": "node scripts/check-pack.js",
     "check:release": "node scripts/check-release.js",

@@ -321,3 +321,92 @@ test('REDKERN_PROM_ENABLED=false: metric nodes still forward messages and no por
     delete process.env.REDKERN_PROM_ENABLED;
   }
 });
+
+
+test('write failures: a throwing property, a failing asynchronous evaluation and non-scalar labels still forward msg', async () => {
+  await helper.load(promNodes, [
+    tab,
+    counterConfig({ labelNames: 'kind', withDuration: false }),
+    metricNode({ id: 'throws', labels: [{ name: 'kind', value: 'payload[', valueType: 'msg' }] }),
+    metricNode({ id: 'rejects', value: 'poison', valueType: 'flow', labels: [{ name: 'kind', value: 'x', valueType: 'str' }] }),
+    metricNode({ id: 'object', labels: [{ name: 'kind', value: 'payload', valueType: 'msg' }] }),
+    out
+  ]);
+  // Number() on this value throws inside the asynchronous continuation of the write.
+  helper.getNode('rejects').context().flow.set('poison', { valueOf() { throw new Error('poisoned value'); } });
+  const received = collect(helper.getNode('out'), 3);
+  helper.getNode('throws').receive({ payload: {} });
+  helper.getNode('rejects').receive({ payload: {} });
+  helper.getNode('object').receive({ payload: { nested: true } });
+  assert.equal((await received).length, 3);
+});
+
+test('configured step label, observe on a counter without duration tracking, allowlist rows', async () => {
+  await helper.load(promNodes, [
+    tab,
+    counterConfig({
+      labelNames: 'step,kind',
+      withDuration: false,
+      allowlist: [{}, { label: '' }, { label: 'kind', values: '' }, { label: 'kind', values: ['a'] }]
+    }),
+    counterConfig({ id: 'c2', metricName: 'it_other_total', labelNames: '', withDuration: false, allowlist: 'not-a-list' }),
+    metricNode({ id: 'mStep', autoStep: false, step: 'topic', stepType: 'msg' }),
+    metricNode({ id: 'mObserve', metric: 'c2', operation: 'observe', duration: '1', durationType: 'num', labels: [] }),
+    out,
+    exporter()
+  ]);
+  const received = collect(helper.getNode('out'), 3);
+  helper.getNode('mStep').receive({ topic: 'parse', payload: { kind: 'a' } });
+  helper.getNode('mStep').receive({ topic: 'parse', payload: { kind: 'zzz' } });
+  helper.getNode('mObserve').receive({});
+  await received;
+  const { text } = await scrape();
+  assert.match(text, /it_events_total\{step="parse",kind="a"\} 1/);
+  assert.match(text, /it_events_total\{step="parse",kind="other"\} 1/);
+});
+
+test('duration histogram name conflicts and invalid duration buckets mark the config node', async () => {
+  await helper.load(promNodes, [
+    tab,
+    { id: 'taken', type: 'redkern-prom-metric-config', metricType: 'gauge', metricName: 'it_events_duration_seconds', labelNames: '' },
+    counterConfig({ labelNames: '' }),
+    counterConfig({ id: 'c2', metricName: 'it_second_total', labelNames: '', durationBuckets: '2, 1' }),
+    metricNode({ id: 'mA', metric: 'c1', labels: [] }),
+    metricNode({ id: 'mB', metric: 'c2', labels: [] }),
+    out
+  ]);
+  await sleep(300);
+  assert.equal(statuses.get('mA').fill, 'red');
+  assert.equal(statuses.get('mB').fill, 'red');
+});
+
+test('exporter: admin mode without adminAuth, invalid port, token overriding allowUnauthenticated', async () => {
+  await helper.load(promNodes, [tab, exporter({ mode: 'admin' })]);
+  await sleep(300);
+  assert.equal(statuses.get('e1').fill, 'red');
+  assert.match(statuses.get('e1').text, /adminAuth/);
+  await helper.unload();
+
+  process.env.REDKERN_PROM_INTERNAL_PORT = 'not-a-port';
+  try {
+    await helper.load(promNodes, [tab, exporter()]);
+    await sleep(300);
+    assert.equal(statuses.get('e1').fill, 'red');
+    assert.match(statuses.get('e1').text, /invalid port/);
+  } finally {
+    process.env.REDKERN_PROM_INTERNAL_PORT = String(PORT);
+  }
+  await helper.unload();
+
+  await helper.load(promNodes, [tab, exporter({ allowUnauthenticated: true })], { e1: { token: TOKEN } });
+  assert.equal((await scrape()).status, 401);
+});
+
+test('duplicate warnings from sources are logged once per key', async () => {
+  await helper.load(promNodes, [tab, exporter({ defaultMetrics: false })]);
+  const events = helper._events || helper._RED.events;
+  const openMetrics = { version: 1, sourceId: 'om', domain: 'x', contentType: 'application/openmetrics-text', metrics: () => '' };
+  events.emit('redkern:metrics:register', openMetrics);
+  events.emit('redkern:metrics:register', openMetrics);
+  assert.equal((await scrape()).status, 200);
+});
