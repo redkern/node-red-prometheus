@@ -1,0 +1,440 @@
+<script type="text/javascript">
+(function () {
+    "use strict";
+
+    // PRM-UI-1: kit editor standard (orange, semicircle gauge icons, labels from the message catalog). PRM-NR-1.
+    var CATEGORY = "redkern prom";
+    var COLOR = "#FDD0A2";
+    var NS = "redkern-prom.";
+    var VALUE_TYPES = ["num", "str", "msg", "flow", "global", "env"];
+    var METRIC_NAME = /^[a-zA-Z_:][a-zA-Z0-9_:]*$/;
+    var LABEL_NAME = /^[a-zA-Z_][a-zA-Z0-9_]*$/;
+
+    function list(value) {
+        return String(value || "").split(",").map(function (item) { return item.trim(); }).filter(Boolean);
+    }
+
+    function numbers(value, check) {
+        var items = list(value);
+        if (!items.length) { return true; }
+        var parsed = items.map(Number);
+        for (var i = 0; i < parsed.length; i++) {
+            if (!isFinite(parsed[i])) { return false; }
+            if (check && !check(parsed[i], i, parsed)) { return false; }
+        }
+        return true;
+    }
+
+    RED.nodes.registerType("redkern-prom-metric-config", {
+        category: "config",
+        defaults: {
+            name: { value: "" },
+            metricType: { value: "counter", required: true },
+            metricName: {
+                value: "",
+                required: true,
+                validate: function (v) { return METRIC_NAME.test(v) && v.indexOf("redkern_prom_") !== 0; }
+            },
+            help: { value: "" },
+            labelNames: {
+                value: "",
+                validate: function (v) {
+                    var names = list(v);
+                    return names.every(function (n, i) {
+                        return LABEL_NAME.test(n) && n.indexOf("__") !== 0 && n !== "le" && n !== "quantile" && names.indexOf(n) === i;
+                    });
+                }
+            },
+            buckets: {
+                value: "",
+                validate: function (v) { return numbers(v, function (n, i, all) { return i === 0 || n > all[i - 1]; }); }
+            },
+            withDuration: { value: false },
+            durationBuckets: {
+                value: "",
+                validate: function (v) { return numbers(v, function (n, i, all) { return i === 0 || n > all[i - 1]; }); }
+            },
+            percentiles: {
+                value: "",
+                validate: function (v) { return numbers(v, function (n) { return n > 0 && n < 1; }); }
+            },
+            maxAgeSeconds: { value: "", validate: RED.validators.number(true) },
+            ageBuckets: { value: "", validate: RED.validators.number(true) },
+            maxSeriesPerMetric: {
+                value: 1000,
+                required: true,
+                validate: function (v) { var n = Number(v); return Math.floor(n) === n && n >= 1; }
+            },
+            allowlist: { value: [] }
+        },
+        paletteLabel: function () { return this._(NS + "label.metricConfig"); },
+        label: function () {
+            if (this.name) { return this.name; }
+            if (this.metricName) { return this.metricName + " (" + this.metricType + ")"; }
+            return this._(NS + "label.metricConfig");
+        },
+        oneditprepare: function () {
+            var node = this;
+            function refresh() {
+                var kind = $("#node-config-input-metricType").val();
+                $(".redkern-prom-histogram").toggle(kind === "histogram");
+                $(".redkern-prom-summary").toggle(kind === "summary");
+                $(".redkern-prom-counter").toggle(kind === "counter");
+                $(".redkern-prom-duration").toggle(kind === "counter" && $("#node-config-input-withDuration").prop("checked"));
+            }
+            $("#node-config-input-metricType, #node-config-input-withDuration").on("change", refresh);
+            $("#node-config-input-maxSeriesPerMetric").spinner({ min: 1 });
+
+            var allow = $("#node-config-input-allowlist-container").css("min-height", "120px").editableList({
+                addButton: node._(NS + "button.addAllowlist"),
+                addItem: function (container, i, row) {
+                    row = row || {};
+                    container.css({ display: "flex", gap: "6px" });
+                    $("<input/>", { type: "text", class: "redkern-prom-allow-label", placeholder: node._(NS + "placeholder.label") })
+                        .css("width", "30%").val(row.label || "").appendTo(container);
+                    $("<input/>", { type: "text", class: "redkern-prom-allow-values", placeholder: node._(NS + "placeholder.values") })
+                        .css("width", "65%").val(Array.isArray(row.values) ? row.values.join(", ") : (row.values || "")).appendTo(container);
+                },
+                removable: true,
+                sortable: false
+            });
+            (this.allowlist || []).forEach(function (row) { allow.editableList("addItem", row); });
+            refresh();
+        },
+        oneditsave: function () {
+            var rows = [];
+            $("#node-config-input-allowlist-container").editableList("items").each(function () {
+                var label = $(this).find(".redkern-prom-allow-label").val().trim();
+                var values = list($(this).find(".redkern-prom-allow-values").val());
+                if (label && values.length) { rows.push({ label: label, values: values }); }
+            });
+            this.allowlist = rows;
+        }
+    });
+
+    RED.nodes.registerType("redkern-prom-metric", {
+        category: CATEGORY,
+        color: COLOR,
+        icon: "redkern-prom-metric.svg",
+        inputs: 1,
+        outputs: 1,
+        defaults: {
+            name: { value: "" },
+            metric: { value: "", type: "redkern-prom-metric-config", required: true },
+            operation: { value: "inc" },
+            autoStep: { value: true },
+            step: { value: "" },
+            stepType: { value: "str" },
+            status: { value: "success" },
+            statusType: { value: "str" },
+            value: {
+                value: "1",
+                validate: function (v, opt) {
+                    var op = this.operation || "inc";
+                    return (op !== "inc" && op !== "dec" && op !== "set") || RED.validators.typedInput("valueType").call(this, v, opt);
+                }
+            },
+            valueType: { value: "num" },
+            duration: {
+                value: "",
+                validate: function (v, opt) {
+                    return this.operation !== "observe" || RED.validators.typedInput("durationType").call(this, v, opt);
+                }
+            },
+            durationType: { value: "msg" },
+            durationUnit: { value: "seconds" },
+            timer: { value: "" },
+            labels: { value: [] },
+            legacyPayload: { value: false }
+        },
+        paletteLabel: function () { return this._(NS + "paletteLabel.metric"); },
+        label: function () {
+            if (this.name) { return this.name; }
+            var config = RED.nodes.node(this.metric);
+            var metricName = config && config.metricName;
+            return metricName ? this.operation + " " + metricName : this._(NS + "label.metric");
+        },
+        labelStyle: function () { return this.name ? "node_label_italic" : ""; },
+        inputLabels: function () { return this._(NS + "inputLabel"); },
+        outputLabels: function () { return this._(NS + "outputLabel"); },
+        oneditprepare: function () {
+            var node = this;
+            $("#node-input-step").typedInput({ default: "str", types: ["str", "msg", "flow", "global", "env"], typeField: "#node-input-stepType" });
+            $("#node-input-status").typedInput({ default: "str", types: ["str", "msg", "flow", "global", "env"], typeField: "#node-input-statusType" });
+            $("#node-input-value").typedInput({ default: "num", types: VALUE_TYPES, typeField: "#node-input-valueType" });
+            $("#node-input-duration").typedInput({ default: "msg", types: VALUE_TYPES, typeField: "#node-input-durationType" });
+
+            function refresh() {
+                var op = $("#node-input-operation").val();
+                $(".redkern-prom-value").toggle(op === "inc" || op === "dec" || op === "set");
+                $(".redkern-prom-observe").toggle(op === "observe");
+                $(".redkern-prom-timer").toggle(op === "startTimer" || op === "stopTimer");
+                $(".redkern-prom-step").toggle(!$("#node-input-autoStep").prop("checked"));
+            }
+            $("#node-input-operation, #node-input-autoStep").on("change", refresh);
+
+            var labels = $("#node-input-label-list").css("min-height", "120px").editableList({
+                addItem: function (container, i, row) {
+                    row = row || {};
+                    container.css({ display: "flex", gap: "6px", "align-items": "center" });
+                    $("<input/>", { type: "text", class: "redkern-prom-label-name", placeholder: node._(NS + "placeholder.label") })
+                        .css("width", "30%").val(row.name || "").appendTo(container);
+                    var value = $("<input/>", { type: "text", class: "redkern-prom-label-value" }).css("width", "65%").appendTo(container);
+                    value.typedInput({ default: "str", types: ["str", "msg", "flow", "global", "env"] });
+                    value.typedInput("value", row.value || "");
+                    value.typedInput("type", row.valueType || "str");
+                },
+                removable: true,
+                sortable: true
+            });
+            (this.labels || []).forEach(function (row) { labels.editableList("addItem", row); });
+
+            function addDeclaredLabels() {
+                var config = RED.nodes.node($("#node-input-metric").val());
+                if (!config) { return; }
+                var existing = {};
+                labels.editableList("items").each(function () {
+                    existing[$(this).find(".redkern-prom-label-name").val().trim()] = true;
+                });
+                list(config.labelNames).forEach(function (name) {
+                    if (name !== "step" && name !== "status" && name !== "process" && !existing[name]) {
+                        labels.editableList("addItem", { name: name, value: "", valueType: "str" });
+                    }
+                });
+            }
+            $("#node-input-metric").on("change", addDeclaredLabels);
+            refresh();
+        },
+        oneditsave: function () {
+            var rows = [];
+            $("#node-input-label-list").editableList("items").each(function () {
+                var name = $(this).find(".redkern-prom-label-name").val().trim();
+                var value = $(this).find(".redkern-prom-label-value");
+                if (name) { rows.push({ name: name, value: value.typedInput("value"), valueType: value.typedInput("type") }); }
+            });
+            this.labels = rows;
+        }
+    });
+
+    RED.nodes.registerType("redkern-prom-exporter", {
+        category: CATEGORY,
+        color: COLOR,
+        icon: "redkern-prom-exporter.svg",
+        inputs: 0,
+        outputs: 0,
+        defaults: {
+            name: { value: "" },
+            mode: { value: "internal" },
+            host: { value: "" },
+            allowUnauthenticated: { value: false },
+            includeGlobalRegistry: { value: false },
+            defaultMetrics: { value: true },
+            prefix: { value: "nodered_", validate: function (v) { return v === "" || METRIC_NAME.test(v); } },
+            legacyHostLabel: { value: false }
+        },
+        credentials: {
+            token: { type: "password" }
+        },
+        paletteLabel: function () { return this._(NS + "paletteLabel.exporter"); },
+        label: function () {
+            if (this.name) { return this.name; }
+            return this.mode === "admin" ? this._(NS + "label.exporterAdmin") : this._(NS + "label.exporterPort", { port: 9550 });
+        },
+        labelStyle: function () { return this.name ? "node_label_italic" : ""; },
+        oneditprepare: function () {
+            function refresh() {
+                var internal = $("#node-input-mode").val() === "internal";
+                $(".redkern-prom-internal").toggle(internal);
+                $(".redkern-prom-admin").toggle(!internal);
+                $(".redkern-prom-defaults").toggle($("#node-input-defaultMetrics").prop("checked"));
+            }
+            $("#node-input-mode, #node-input-defaultMetrics").on("change", refresh);
+            refresh();
+        }
+    });
+})();
+</script>
+
+<script type="text/html" data-template-name="redkern-prom-metric-config">
+    <div class="form-row">
+        <label for="node-config-input-name"><i class="fa fa-tag"></i> <span data-i18n="redkern-prom.field.name"></span></label>
+        <input type="text" id="node-config-input-name">
+    </div>
+    <h4 data-i18n="redkern-prom.section.definition"></h4>
+    <div class="form-row">
+        <label for="node-config-input-metricType"><i class="fa fa-sliders"></i> <span data-i18n="redkern-prom.field.metricType"></span></label>
+        <select id="node-config-input-metricType">
+            <option value="counter" data-i18n="redkern-prom.type.counter"></option>
+            <option value="gauge" data-i18n="redkern-prom.type.gauge"></option>
+            <option value="histogram" data-i18n="redkern-prom.type.histogram"></option>
+            <option value="summary" data-i18n="redkern-prom.type.summary"></option>
+        </select>
+    </div>
+    <div class="form-row">
+        <label for="node-config-input-metricName"><i class="fa fa-line-chart"></i> <span data-i18n="redkern-prom.field.metricName"></span></label>
+        <input type="text" id="node-config-input-metricName" data-i18n="[placeholder]redkern-prom.placeholder.metricName">
+    </div>
+    <div class="form-tips" data-i18n="redkern-prom.hint.metricName"></div>
+    <div class="form-row">
+        <label for="node-config-input-help"><span data-i18n="redkern-prom.field.help"></span></label>
+        <input type="text" id="node-config-input-help">
+    </div>
+    <div class="form-row">
+        <label for="node-config-input-labelNames"><i class="fa fa-tags"></i> <span data-i18n="redkern-prom.field.labelNames"></span></label>
+        <input type="text" id="node-config-input-labelNames" data-i18n="[placeholder]redkern-prom.placeholder.labelNames">
+    </div>
+    <div class="form-tips" data-i18n="redkern-prom.hint.labelNames"></div>
+    <div class="form-row redkern-prom-histogram">
+        <label for="node-config-input-buckets"><span data-i18n="redkern-prom.field.buckets"></span></label>
+        <input type="text" id="node-config-input-buckets" data-i18n="[placeholder]redkern-prom.placeholder.buckets">
+    </div>
+    <div class="form-row redkern-prom-counter">
+        <label for="node-config-input-withDuration">&nbsp;</label>
+        <input type="checkbox" id="node-config-input-withDuration" style="display:inline-block; width:auto; vertical-align:top;">
+        <label for="node-config-input-withDuration" style="width:auto" data-i18n="redkern-prom.field.withDuration"></label>
+    </div>
+    <div class="form-row redkern-prom-duration">
+        <label for="node-config-input-durationBuckets"><span data-i18n="redkern-prom.field.durationBuckets"></span></label>
+        <input type="text" id="node-config-input-durationBuckets" data-i18n="[placeholder]redkern-prom.placeholder.buckets">
+    </div>
+    <div class="form-row redkern-prom-summary">
+        <label for="node-config-input-percentiles"><span data-i18n="redkern-prom.field.percentiles"></span></label>
+        <input type="text" id="node-config-input-percentiles" data-i18n="[placeholder]redkern-prom.placeholder.percentiles">
+    </div>
+    <div class="form-row redkern-prom-summary">
+        <label for="node-config-input-maxAgeSeconds"><span data-i18n="redkern-prom.field.maxAgeSeconds"></span></label>
+        <input type="text" id="node-config-input-maxAgeSeconds" style="width:80px">
+        <label for="node-config-input-ageBuckets" style="margin-left:10px; width:auto" data-i18n="redkern-prom.field.ageBuckets"></label>
+        <input type="text" id="node-config-input-ageBuckets" style="width:60px">
+    </div>
+    <h4 data-i18n="redkern-prom.section.cardinality"></h4>
+    <div class="form-row">
+        <label for="node-config-input-maxSeriesPerMetric"><span data-i18n="redkern-prom.field.maxSeriesPerMetric"></span></label>
+        <input type="text" id="node-config-input-maxSeriesPerMetric" style="width:100px">
+    </div>
+    <div class="form-tips" data-i18n="redkern-prom.hint.maxSeries"></div>
+    <div class="form-row node-config-input-allowlist-container-row">
+        <label><span data-i18n="redkern-prom.field.allowlist"></span></label>
+        <ol id="node-config-input-allowlist-container"></ol>
+    </div>
+    <div class="form-tips" data-i18n="redkern-prom.hint.allowlist"></div>
+</script>
+
+<script type="text/html" data-template-name="redkern-prom-metric">
+    <div class="form-row">
+        <label for="node-input-name"><i class="fa fa-tag"></i> <span data-i18n="redkern-prom.field.name"></span></label>
+        <input type="text" id="node-input-name">
+    </div>
+    <div class="form-row">
+        <label for="node-input-metric"><i class="fa fa-line-chart"></i> <span data-i18n="redkern-prom.field.metric"></span></label>
+        <input type="text" id="node-input-metric">
+    </div>
+    <div class="form-row">
+        <label for="node-input-operation"><i class="fa fa-bolt"></i> <span data-i18n="redkern-prom.field.operation"></span></label>
+        <select id="node-input-operation">
+            <option value="inc" data-i18n="redkern-prom.operation.inc"></option>
+            <option value="dec" data-i18n="redkern-prom.operation.dec"></option>
+            <option value="set" data-i18n="redkern-prom.operation.set"></option>
+            <option value="observe" data-i18n="redkern-prom.operation.observe"></option>
+            <option value="startTimer" data-i18n="redkern-prom.operation.startTimer"></option>
+            <option value="stopTimer" data-i18n="redkern-prom.operation.stopTimer"></option>
+        </select>
+    </div>
+    <div class="form-row redkern-prom-value">
+        <label for="node-input-value"><span data-i18n="redkern-prom.field.value"></span></label>
+        <input type="text" id="node-input-value">
+        <input type="hidden" id="node-input-valueType">
+    </div>
+    <div class="form-row redkern-prom-observe">
+        <label for="node-input-duration"><span data-i18n="redkern-prom.field.duration"></span></label>
+        <input type="text" id="node-input-duration" style="width:calc(70% - 90px)">
+        <input type="hidden" id="node-input-durationType">
+        <select id="node-input-durationUnit" style="width:80px">
+            <option value="seconds" data-i18n="redkern-prom.unit.seconds"></option>
+            <option value="ms" data-i18n="redkern-prom.unit.ms"></option>
+        </select>
+    </div>
+    <div class="form-row redkern-prom-timer">
+        <label for="node-input-timer"><i class="fa fa-clock-o"></i> <span data-i18n="redkern-prom.field.timer"></span></label>
+        <input type="text" id="node-input-timer" data-i18n="[placeholder]redkern-prom.placeholder.timer">
+    </div>
+    <h4 data-i18n="redkern-prom.section.labels"></h4>
+    <div class="form-row">
+        <label for="node-input-autoStep">&nbsp;</label>
+        <input type="checkbox" id="node-input-autoStep" style="display:inline-block; width:auto; vertical-align:top;">
+        <label for="node-input-autoStep" style="width:auto" data-i18n="redkern-prom.field.autoStep"></label>
+    </div>
+    <div class="form-row redkern-prom-step">
+        <label for="node-input-step"><span data-i18n="redkern-prom.field.step"></span></label>
+        <input type="text" id="node-input-step">
+        <input type="hidden" id="node-input-stepType">
+    </div>
+    <div class="form-row">
+        <label for="node-input-status"><span data-i18n="redkern-prom.field.status"></span></label>
+        <input type="text" id="node-input-status">
+        <input type="hidden" id="node-input-statusType">
+    </div>
+    <div class="form-row node-input-label-list-row">
+        <label><i class="fa fa-tags"></i> <span data-i18n="redkern-prom.field.labels"></span></label>
+        <ol id="node-input-label-list"></ol>
+    </div>
+    <div class="form-tips" data-i18n="redkern-prom.hint.cardinality"></div>
+    <div class="form-row">
+        <label for="node-input-legacyPayload">&nbsp;</label>
+        <input type="checkbox" id="node-input-legacyPayload" style="display:inline-block; width:auto; vertical-align:top;">
+        <label for="node-input-legacyPayload" style="width:auto" data-i18n="redkern-prom.field.legacyPayload"></label>
+    </div>
+</script>
+
+<script type="text/html" data-template-name="redkern-prom-exporter">
+    <div class="form-row">
+        <label for="node-input-name"><i class="fa fa-tag"></i> <span data-i18n="redkern-prom.field.name"></span></label>
+        <input type="text" id="node-input-name">
+    </div>
+    <h4 data-i18n="redkern-prom.section.endpoint"></h4>
+    <div class="form-row">
+        <label for="node-input-mode"><i class="fa fa-share-alt"></i> <span data-i18n="redkern-prom.field.mode"></span></label>
+        <select id="node-input-mode">
+            <option value="internal" data-i18n="redkern-prom.mode.internal"></option>
+            <option value="admin" data-i18n="redkern-prom.mode.admin"></option>
+        </select>
+    </div>
+    <div class="form-tips redkern-prom-internal" data-i18n="redkern-prom.hint.port"></div>
+    <div class="form-tips redkern-prom-admin" data-i18n="redkern-prom.hint.admin"></div>
+    <div class="form-row redkern-prom-internal">
+        <label for="node-input-host"><i class="fa fa-globe"></i> <span data-i18n="redkern-prom.field.host"></span></label>
+        <input type="text" id="node-input-host" data-i18n="[placeholder]redkern-prom.placeholder.host">
+    </div>
+    <div class="form-row redkern-prom-internal">
+        <label for="node-input-token"><i class="fa fa-key"></i> <span data-i18n="redkern-prom.field.token"></span></label>
+        <input type="password" id="node-input-token">
+    </div>
+    <div class="form-tips redkern-prom-internal" data-i18n="redkern-prom.hint.token"></div>
+    <div class="form-row redkern-prom-internal">
+        <label for="node-input-allowUnauthenticated">&nbsp;</label>
+        <input type="checkbox" id="node-input-allowUnauthenticated" style="display:inline-block; width:auto; vertical-align:top;">
+        <label for="node-input-allowUnauthenticated" style="width:auto" data-i18n="redkern-prom.field.allowUnauthenticated"></label>
+    </div>
+    <div class="form-tips redkern-prom-internal" data-i18n="redkern-prom.hint.allowUnauthenticated"></div>
+    <div class="form-row">
+        <label for="node-input-includeGlobalRegistry">&nbsp;</label>
+        <input type="checkbox" id="node-input-includeGlobalRegistry" style="display:inline-block; width:auto; vertical-align:top;">
+        <label for="node-input-includeGlobalRegistry" style="width:auto" data-i18n="redkern-prom.field.includeGlobalRegistry"></label>
+    </div>
+    <h4 data-i18n="redkern-prom.section.defaults"></h4>
+    <div class="form-row">
+        <label for="node-input-defaultMetrics">&nbsp;</label>
+        <input type="checkbox" id="node-input-defaultMetrics" style="display:inline-block; width:auto; vertical-align:top;">
+        <label for="node-input-defaultMetrics" style="width:auto" data-i18n="redkern-prom.field.defaultMetrics"></label>
+    </div>
+    <div class="form-row redkern-prom-defaults">
+        <label for="node-input-prefix"><span data-i18n="redkern-prom.field.prefix"></span></label>
+        <input type="text" id="node-input-prefix">
+    </div>
+    <div class="form-row redkern-prom-defaults">
+        <label for="node-input-legacyHostLabel">&nbsp;</label>
+        <input type="checkbox" id="node-input-legacyHostLabel" style="display:inline-block; width:auto; vertical-align:top;">
+        <label for="node-input-legacyHostLabel" style="width:auto" data-i18n="redkern-prom.field.legacyHostLabel"></label>
+    </div>
+    <div class="form-tips redkern-prom-defaults" data-i18n="redkern-prom.hint.legacyHostLabel"></div>
+</script>

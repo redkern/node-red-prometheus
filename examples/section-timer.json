@@ -1,0 +1,140 @@
+[
+  {
+    "id": "5c2e8d1f3a4b6c10",
+    "type": "tab",
+    "label": "redkern prom: section timer",
+    "disabled": false,
+    "info": ""
+  },
+  {
+    "id": "5c2e8d1f3a4b6c11",
+    "type": "comment",
+    "z": "5c2e8d1f3a4b6c10",
+    "name": "Measure a part of the flow without function nodes",
+    "info": "Start timer writes msg.redkern.prom.timers; stop timer observes the elapsed seconds into the histogram.\nThe exporter is in the basics example.",
+    "x": 240,
+    "y": 40,
+    "wires": []
+  },
+  {
+    "id": "5c2e8d1f3a4b6c12",
+    "type": "inject",
+    "z": "5c2e8d1f3a4b6c10",
+    "name": "request",
+    "props": [
+      {
+        "p": "payload"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": 0.1,
+    "topic": "",
+    "payload": "",
+    "payloadType": "date",
+    "x": 130,
+    "y": 100,
+    "wires": [
+      [
+        "5c2e8d1f3a4b6c13"
+      ]
+    ]
+  },
+  {
+    "id": "5c2e8d1f3a4b6c13",
+    "type": "redkern-prom-metric",
+    "z": "5c2e8d1f3a4b6c10",
+    "name": "start",
+    "metric": "5c2e8d1f3a4b6c20",
+    "operation": "startTimer",
+    "autoStep": true,
+    "step": "",
+    "stepType": "str",
+    "status": "success",
+    "statusType": "str",
+    "value": "1",
+    "valueType": "num",
+    "duration": "",
+    "durationType": "msg",
+    "durationUnit": "seconds",
+    "timer": "",
+    "labels": [],
+    "legacyPayload": false,
+    "x": 290,
+    "y": 100,
+    "wires": [
+      [
+        "5c2e8d1f3a4b6c14"
+      ]
+    ]
+  },
+  {
+    "id": "5c2e8d1f3a4b6c14",
+    "type": "delay",
+    "z": "5c2e8d1f3a4b6c10",
+    "name": "slow work",
+    "pauseType": "random",
+    "timeout": "1",
+    "timeoutUnits": "seconds",
+    "rate": "1",
+    "nbRateUnits": "1",
+    "rateUnits": "second",
+    "randomFirst": "100",
+    "randomLast": "900",
+    "randomUnits": "milliseconds",
+    "drop": false,
+    "allowrate": false,
+    "outputs": 1,
+    "x": 440,
+    "y": 100,
+    "wires": [
+      [
+        "5c2e8d1f3a4b6c15"
+      ]
+    ]
+  },
+  {
+    "id": "5c2e8d1f3a4b6c15",
+    "type": "redkern-prom-metric",
+    "z": "5c2e8d1f3a4b6c10",
+    "name": "stop",
+    "metric": "5c2e8d1f3a4b6c20",
+    "operation": "stopTimer",
+    "autoStep": true,
+    "step": "",
+    "stepType": "str",
+    "status": "success",
+    "statusType": "str",
+    "value": "1",
+    "valueType": "num",
+    "duration": "",
+    "durationType": "msg",
+    "durationUnit": "seconds",
+    "timer": "",
+    "labels": [],
+    "legacyPayload": false,
+    "x": 590,
+    "y": 100,
+    "wires": [
+      []
+    ]
+  },
+  {
+    "id": "5c2e8d1f3a4b6c20",
+    "type": "redkern-prom-metric-config",
+    "name": "",
+    "metricType": "histogram",
+    "metricName": "nodered_example_section_seconds",
+    "help": "Duration of the example section",
+    "labelNames": "",
+    "buckets": "0.1, 0.25, 0.5, 1, 2.5",
+    "withDuration": false,
+    "durationBuckets": "",
+    "percentiles": "",
+    "maxAgeSeconds": "",
+    "ageBuckets": "",
+    "maxSeriesPerMetric": 1000,
+    "allowlist": []
+  }
+]

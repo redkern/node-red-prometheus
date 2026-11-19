@@ -1,0 +1,104 @@
+{
+  "redkern-prom": {
+    "paletteLabel": {
+      "metric": "metric",
+      "exporter": "exporter"
+    },
+    "label": {
+      "metric": "metric",
+      "metricConfig": "metric config",
+      "exporterPort": "exporter :__port__",
+      "exporterAdmin": "exporter (admin)"
+    },
+    "inputLabel": "message",
+    "outputLabel": "same message",
+    "section": {
+      "definition": "Metric definition",
+      "cardinality": "Cardinality",
+      "write": "Metric write",
+      "labels": "Labels",
+      "endpoint": "Prometheus endpoint",
+      "defaults": "Default metrics"
+    },
+    "field": {
+      "name": "Name",
+      "metricType": "Type",
+      "metricName": "Prometheus name",
+      "help": "Description",
+      "labelNames": "Label names",
+      "buckets": "Buckets",
+      "withDuration": "Also track duration",
+      "durationBuckets": "Duration buckets",
+      "percentiles": "Percentiles",
+      "maxAgeSeconds": "Max age, s",
+      "ageBuckets": "Age buckets",
+      "maxSeriesPerMetric": "Max series",
+      "allowlist": "Allowed values",
+      "metric": "Metric",
+      "operation": "Action",
+      "autoStep": "Use node name as step",
+      "step": "Step",
+      "status": "Status",
+      "value": "Value",
+      "duration": "Duration",
+      "timer": "Timer key",
+      "labels": "Extra labels",
+      "legacyPayload": "Accept legacy msg.payload { op, val, labels }",
+      "mode": "Serve on",
+      "host": "Bind host",
+      "token": "Metrics token",
+      "allowUnauthenticated": "Allow unauthenticated scrape",
+      "includeGlobalRegistry": "Include prom-client global registry",
+      "defaultMetrics": "Collect default metrics",
+      "prefix": "Prefix",
+      "legacyHostLabel": "Add legacy host label"
+    },
+    "type": {
+      "counter": "Counter",
+      "gauge": "Gauge",
+      "histogram": "Histogram",
+      "summary": "Summary"
+    },
+    "operation": {
+      "inc": "Increment",
+      "dec": "Decrement",
+      "set": "Set",
+      "observe": "Observe",
+      "startTimer": "Start timer",
+      "stopTimer": "Stop timer and observe"
+    },
+    "mode": {
+      "internal": "Dedicated port",
+      "admin": "Node-RED admin API"
+    },
+    "unit": {
+      "seconds": "seconds",
+      "ms": "ms"
+    },
+    "placeholder": {
+      "metricName": "nodered_events_total",
+      "labelNames": "step,status,process",
+      "buckets": "0.005, 0.05, 0.5, 5",
+      "percentiles": "0.5, 0.9, 0.99",
+      "host": "from REDKERN_PROM_HOST or 0.0.0.0",
+      "timer": "defaults to the metric config id",
+      "label": "label",
+      "values": "comma-separated values"
+    },
+    "hint": {
+      "metricName": "Changing the name, type, labels or buckets resets the metric's series.",
+      "labelNames": "Comma-separated. step, status and process are filled automatically.",
+      "maxSeries": "New label combinations above this limit are dropped and counted in redkern_prom_dropped_series_total.",
+      "allowlist": "Values outside the list are written as \"other\".",
+      "cardinality": "Keep label values bounded: never use IDs, UUIDs or timestamps.",
+      "token": "Prometheus sends it as Authorization: Bearer. REDKERN_PROM_METRICS_TOKEN is used when this is empty.",
+      "allowUnauthenticated": "Only for in-cluster scraping where Kubernetes isolates the network.",
+      "port": "Port 9550 by default (REDKERN_PROM_INTERNAL_PORT), path /metrics.",
+      "admin": "Served at <httpAdminRoot>/redkern/prom/metrics with permission redkern.prom.read; requires adminAuth.",
+      "legacyHostLabel": "Only for flows migrated from nodered-metrics: keeps existing queries working."
+    },
+    "button": {
+      "addAllowlist": "allowed values"
+    }
+  }
+}

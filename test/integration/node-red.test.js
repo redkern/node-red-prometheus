@@ -1,0 +1,323 @@
+'use strict';
+
+// Real Node-RED runtime through node-red-node-test-helper (KIT-NR-1, KIT-NR-7).
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { EventEmitter } = require('node:events');
+const helper = require('node-red-node-test-helper');
+const Node = require('@node-red/runtime/lib/nodes/Node');
+const promNodes = require('../../nodes/prometheus.js');
+
+helper.init(require.resolve('node-red'));
+
+const PORT = 19650;
+const URL = `http://127.0.0.1:${PORT}/metrics`;
+const TOKEN = 't'.repeat(40);
+const statuses = new Map();
+const originalStatus = Node.prototype.status;
+Node.prototype.status = function (status) {
+  statuses.set(this.id, status);
+  return originalStatus.call(this, status);
+};
+
+process.env.REDKERN_PROM_INTERNAL_PORT = String(PORT);
+
+const tab = { id: 'f1', type: 'tab', label: 'Orders flow' };
+
+function counterConfig(overrides = {}) {
+  return { id: 'c1', type: 'redkern-prom-metric-config', metricType: 'counter', metricName: 'it_events_total', labelNames: 'step,status,process,kind', withDuration: true, maxSeriesPerMetric: 1000, allowlist: [], ...overrides };
+}
+
+function metricNode(overrides = {}) {
+  return { id: 'm1', type: 'redkern-prom-metric', z: 'f1', name: 'consume', metric: 'c1', operation: 'inc', autoStep: true, status: 'success', statusType: 'str', value: '1', valueType: 'num', labels: [{ name: 'kind', value: 'payload.kind', valueType: 'msg' }], wires: [['out']], ...overrides };
+}
+
+const exporter = (overrides = {}) => ({ id: 'e1', type: 'redkern-prom-exporter', z: 'f1', mode: 'internal', allowUnauthenticated: true, defaultMetrics: true, prefix: 'nodered_', legacyHostLabel: false, ...overrides });
+const out = { id: 'out', type: 'helper', z: 'f1' };
+
+async function scrape(headers = {}) {
+  for (let attempt = 0; attempt < 40; attempt += 1) {
+    try {
+      const response = await fetch(URL, { headers });
+      return { status: response.status, text: await response.text(), contentType: response.headers.get('content-type') };
+    } catch {
+      await sleep(100);
+    }
+  }
+  throw new Error('exporter did not open its port');
+}
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function collect(node, count) {
+  return new Promise((resolve) => {
+    const messages = [];
+    node.on('input', (msg) => {
+      messages.push(msg);
+      if (messages.length === count) resolve(messages);
+    });
+  });
+}
+
+test.before(() => new Promise((resolve) => helper.startServer(resolve)));
+test.after(() => new Promise((resolve) => helper.stopServer(resolve)));
+test.afterEach(async () => {
+  await helper.unload();
+  statuses.clear();
+  helper.settings({});
+});
+
+test('PRM-MET-2..4, PRM-EXP-1: writes with auto labels and serves them on the dedicated port', async () => {
+  await helper.load(promNodes, [tab, counterConfig(), metricNode(), out, exporter()]);
+  const received = collect(helper.getNode('out'), 3);
+  for (const kind of ['a', 'b', 'a']) helper.getNode('m1').receive({ payload: { kind } });
+  assert.equal((await received).length, 3);
+  const { status, text, contentType } = await scrape();
+  assert.equal(status, 200);
+  assert.equal(contentType, 'text/plain; version=0.0.4; charset=utf-8');
+  assert.match(text, /it_events_total\{step="consume",status="success",process="Orders flow",kind="a"\} 2/);
+  assert.match(text, /it_events_total\{step="consume",status="success",process="Orders flow",kind="b"\} 1/);
+  assert.match(text, /^nodered_process_cpu_user_seconds_total /m);
+  assert.match(text, /^nodered_flows_deploy_total \d+$/m);
+  assert.doesNotMatch(text, /host="/);
+});
+
+test('PRM-MET-6: the node never stops the flow', async () => {
+  const flow = [
+    tab,
+    counterConfig({ labelNames: 'kind' }),
+    { id: 'g1', type: 'redkern-prom-metric-config', metricType: 'gauge', metricName: 'it_gauge', labelNames: '' },
+    metricNode({ id: 'missingLabel', labels: [] }),
+    metricNode({ id: 'badValue', labels: [{ name: 'kind', value: 'x', valueType: 'str' }], value: 'payload', valueType: 'msg' }),
+    metricNode({ id: 'unsupported', metric: 'g1', operation: 'observe', labels: [] }),
+    metricNode({ id: 'noConfig', metric: 'nope', labels: [] }),
+    metricNode({ id: 'negative', labels: [{ name: 'kind', value: 'x', valueType: 'str' }], value: '-1' }),
+    out
+  ];
+  await helper.load(promNodes, flow);
+  const received = collect(helper.getNode('out'), 5);
+  for (const id of ['missingLabel', 'badValue', 'unsupported', 'noConfig', 'negative']) helper.getNode(id).receive({ payload: 'not a number' });
+  const messages = await received;
+  assert.equal(messages.length, 5);
+  await sleep(300);
+  assert.equal(statuses.get('noConfig').fill, 'red');
+});
+
+test('PRM-MET-2: startTimer/stopTimer measure a part of the flow through msg', async () => {
+  const flow = [
+    tab,
+    { id: 'h1', type: 'redkern-prom-metric-config', metricType: 'histogram', metricName: 'it_section_seconds', labelNames: '', buckets: '0.01, 0.1, 1' },
+    metricNode({ id: 'start', metric: 'h1', operation: 'startTimer', labels: [], wires: [['stop']] }),
+    metricNode({ id: 'stop', metric: 'h1', operation: 'stopTimer', labels: [], wires: [['out']] }),
+    metricNode({ id: 'stopAlone', metric: 'h1', operation: 'stopTimer', labels: [], wires: [['out']] }),
+    out,
+    exporter()
+  ];
+  await helper.load(promNodes, flow);
+  const received = collect(helper.getNode('out'), 2);
+  helper.getNode('start').receive({ payload: 1 });
+  helper.getNode('stopAlone').receive({ payload: 2 });
+  const messages = await received;
+  const timed = messages.find((msg) => msg.payload === 1);
+  assert.deepEqual(timed.redkern.prom.timers, {});
+  const { text } = await scrape();
+  assert.match(text, /^it_section_seconds_count 1$/m);
+});
+
+test('observe on a counter uses its duration histogram; ms are converted to seconds', async () => {
+  await helper.load(promNodes, [
+    tab,
+    counterConfig({ labelNames: '' }),
+    metricNode({ operation: 'observe', duration: 'payload', durationType: 'msg', durationUnit: 'ms', labels: [] }),
+    out,
+    exporter()
+  ]);
+  const received = collect(helper.getNode('out'), 1);
+  helper.getNode('m1').receive({ payload: 250 });
+  await received;
+  const { text } = await scrape();
+  assert.match(text, /^it_events_duration_seconds_sum 0.25$/m);
+});
+
+test('PRM-MET-5: legacy msg.payload { op, val, labels } on migrated nodes', async () => {
+  await helper.load(promNodes, [
+    tab,
+    { id: 'g1', type: 'redkern-prom-metric-config', metricType: 'gauge', metricName: 'it_queue', labelNames: 'queue' },
+    metricNode({ metric: 'g1', legacyPayload: true, labels: [] }),
+    out,
+    exporter()
+  ]);
+  const received = collect(helper.getNode('out'), 2);
+  helper.getNode('m1').receive({ payload: { op: 'set', val: 7, labels: { queue: 'orders' } } });
+  helper.getNode('m1').receive({ payload: { op: 'dec', val: 2, Labels: { queue: 'orders' } } });
+  await received;
+  const { text } = await scrape();
+  assert.match(text, /it_queue\{queue="orders"\} 5/);
+});
+
+test('flow and global context values are supported', async () => {
+  await helper.load(promNodes, [
+    tab,
+    { id: 'g1', type: 'redkern-prom-metric-config', metricType: 'gauge', metricName: 'it_ctx', labelNames: 'region' },
+    metricNode({ metric: 'g1', operation: 'set', value: 'level', valueType: 'flow', labels: [{ name: 'region', value: 'region', valueType: 'global' }] }),
+    out,
+    exporter()
+  ]);
+  const node = helper.getNode('m1');
+  node.context().flow.set('level', 42);
+  node.context().global.set('region', 'kyiv');
+  const received = collect(helper.getNode('out'), 1);
+  node.receive({ payload: 1 });
+  await received;
+  const { text } = await scrape();
+  assert.match(text, /it_ctx\{region="kyiv"\} 42/);
+});
+
+test('PRM-REG-3: redeploy without changes keeps counters; a changed contract resets them', async () => {
+  const flow = [tab, counterConfig({ labelNames: '' }), metricNode({ labels: [] }), out, exporter()];
+  await helper.load(promNodes, flow);
+  const first = collect(helper.getNode('out'), 2);
+  helper.getNode('m1').receive({});
+  helper.getNode('m1').receive({});
+  await first;
+  assert.match((await scrape()).text, /^it_events_total 2$/m);
+
+  await helper.setFlows(flow, 'full');
+  await sleep(200);
+  assert.match((await scrape()).text, /^it_events_total 2$/m);
+
+  const changed = [tab, counterConfig({ labelNames: 'kind' }), metricNode({ labels: [{ name: 'kind', value: 'x', valueType: 'str' }] }), out, exporter()];
+  await helper.setFlows(changed, 'full');
+  await sleep(200);
+  const text = (await scrape()).text;
+  assert.doesNotMatch(text, /^it_events_total 2$/m);
+});
+
+test('PRM-REG-5: a second config node with a different contract is red', async () => {
+  await helper.load(promNodes, [
+    tab,
+    counterConfig({ labelNames: 'kind' }),
+    counterConfig({ id: 'c2', labelNames: 'other' }),
+    metricNode({ id: 'mA', metric: 'c1' }),
+    metricNode({ id: 'mB', metric: 'c2' }),
+    out
+  ]);
+  await sleep(300);
+  const statusA = statuses.get('mA');
+  const statusB = statuses.get('mB');
+  assert.ok(!statusA || statusA.fill !== 'red');
+  assert.equal(statusB.fill, 'red');
+});
+
+test('PRM-CARD-3: dropped series turn the node yellow and are counted', async () => {
+  await helper.load(promNodes, [tab, counterConfig({ labelNames: 'kind', maxSeriesPerMetric: 2, withDuration: false }), metricNode(), out, exporter()]);
+  const received = collect(helper.getNode('out'), 4);
+  for (const kind of ['a', 'b', 'c', 'd']) helper.getNode('m1').receive({ payload: { kind } });
+  await received;
+  await sleep(300);
+  assert.equal(statuses.get('m1').fill, 'yellow');
+  assert.match(statuses.get('m1').text, /dropped 2/);
+  assert.match((await scrape()).text, /redkern_prom_dropped_series_total\{metric="it_events_total"\} 2/);
+});
+
+test('PRM-EXP-5: a second exporter is red and the first keeps the port', async () => {
+  await helper.load(promNodes, [tab, exporter(), exporter({ id: 'e2' })]);
+  await sleep(300);
+  assert.equal(statuses.get('e2').fill, 'red');
+  assert.equal((await scrape()).status, 200);
+});
+
+test('PRM-EXP-4: token from exporter credentials; no token and no flag means no port', async () => {
+  await helper.load(promNodes, [tab, exporter({ allowUnauthenticated: false })], { e1: { token: TOKEN } });
+  assert.equal((await scrape()).status, 401);
+  assert.equal((await scrape({ authorization: `Bearer ${TOKEN}` })).status, 200);
+  await helper.unload();
+
+  await helper.load(promNodes, [tab, exporter({ allowUnauthenticated: false })]);
+  await sleep(300);
+  assert.equal(statuses.get('e1').fill, 'red');
+  await assert.rejects(fetch(URL));
+});
+
+test('PRM-REG-6: metrics of other redkern palettes are served from the same endpoint', async () => {
+  await helper.load(promNodes, [tab, exporter({ defaultMetrics: false })]);
+  const events = helper._events || helper._RED.events;
+  const descriptor = {
+    version: 1,
+    sourceId: 'gw-1',
+    domain: 'gateway',
+    contentType: 'text/plain; version=0.0.4; charset=utf-8',
+    metrics: () => '# HELP redkern_gateway_up up\n# TYPE redkern_gateway_up gauge\nredkern_gateway_up 1\n'
+  };
+  events.emit('redkern:metrics:register', descriptor);
+  events.emit('redkern:metrics:register', { ...descriptor, sourceId: 'gw-2', version: 9 });
+  assert.match((await scrape()).text, /^redkern_gateway_up 1$/m);
+  events.emit('redkern:metrics:unregister', { version: 1, sourceId: 'gw-1' });
+  assert.doesNotMatch((await scrape()).text, /redkern_gateway_up/);
+  assert.ok(events instanceof EventEmitter || typeof events.emit === 'function');
+});
+
+test('PRM-REG-2: includeGlobalRegistry adds the global registry of the palette prom-client copy', async () => {
+  const promClient = require('prom-client');
+  const global = new promClient.Gauge({ name: 'it_global_gauge', help: 'g' });
+  global.set(3);
+  try {
+    await helper.load(promNodes, [tab, exporter({ defaultMetrics: false, includeGlobalRegistry: true })]);
+    assert.match((await scrape()).text, /^it_global_gauge 3$/m);
+  } finally {
+    promClient.register.removeSingleMetric('it_global_gauge');
+  }
+});
+
+test('PRM-DEF-2: legacy host label on default metrics', async () => {
+  await helper.load(promNodes, [tab, exporter({ legacyHostLabel: true })]);
+  assert.match((await scrape()).text, /nodered_process_cpu_user_seconds_total\{host="[^"]+"\}/);
+});
+
+test('PRM-EXP-2/3: httpAdmin mode answers 503 without an exporter and serves with one', async () => {
+  helper.settings({ adminAuth: { type: 'credentials', users: [] } });
+  await helper.load(promNodes, [tab, exporter({ mode: 'admin' })]);
+  const server = helper._httpAdmin.listen(0);
+  const port = server.address().port;
+  try {
+    const ok = await fetch(`http://127.0.0.1:${port}/redkern/prom/metrics`);
+    assert.equal(ok.status, 200);
+    assert.match(await ok.text(), /nodered_process_cpu_user_seconds_total/);
+    await helper.setFlows([tab], 'full');
+    await sleep(100);
+    const gone = await fetch(`http://127.0.0.1:${port}/redkern/prom/metrics`);
+    assert.equal(gone.status, 503);
+  } finally {
+    server.close();
+  }
+});
+
+test('invalid config nodes and prefixes are reported, not thrown', async () => {
+  await helper.load(promNodes, [
+    tab,
+    counterConfig({ metricName: 'bad name' }),
+    metricNode({ labels: [] }),
+    exporter({ prefix: '1bad' }),
+    out
+  ]);
+  await sleep(300);
+  assert.equal(statuses.get('m1').fill, 'red');
+  assert.equal(statuses.get('e1').fill, 'red');
+});
+
+test('REDKERN_PROM_ENABLED=false: metric nodes still forward messages and no port opens', async () => {
+  process.env.REDKERN_PROM_ENABLED = 'false';
+  try {
+    await helper.load(promNodes, [tab, counterConfig(), metricNode(), out, exporter()]);
+    const received = collect(helper.getNode('out'), 1);
+    helper.getNode('m1').receive({ payload: { kind: 'a' } });
+    assert.equal((await received).length, 1);
+    await sleep(100);
+    await assert.rejects(fetch(URL));
+  } finally {
+    delete process.env.REDKERN_PROM_ENABLED;
+  }
+});

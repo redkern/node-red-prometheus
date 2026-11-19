@@ -1,0 +1,78 @@
+{
+  "name": "@redkern/node-red-prometheus",
+  "version": "1.0.0-rc.1",
+  "description": "Prometheus metrics palette for Node-RED: counters, gauges, histograms and summaries with cardinality limits, a private registry and a dedicated exporter port",
+  "keywords": [
+    "node-red",
+    "prometheus",
+    "metrics",
+    "observability",
+    "redkern"
+  ],
+  "license": "Apache-2.0",
+  "author": "redkern (https://redkern.com)",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/redkern/node-red-prometheus.git"
+  },
+  "bugs": {
+    "url": "https://github.com/redkern/node-red-prometheus/issues",
+    "email": "support@redkern.com"
+  },
+  "homepage": "https://github.com/redkern/node-red-prometheus#readme",
+  "publishConfig": {
+    "access": "public"
+  },
+  "redkern": {
+    "reqPrefix": "PRM"
+  },
+  "type": "commonjs",
+  "main": "./nodes/prometheus.js",
+  "exports": {
+    ".": "./nodes/prometheus.js",
+    "./package.json": "./package.json"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "files": [
+    "lib/",
+    "nodes/",
+    "examples/",
+    "observability/",
+    "README.md",
+    "CHANGELOG.md",
+    "SECURITY.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "node --unhandled-rejections=strict --test test/unit/*.test.js",
+    "test:integration": "node --unhandled-rejections=strict --test test/integration/*.test.js",
+    "test:coverage": "c8 --check-coverage --lines 90 --branches 85 --functions 90 --include='lib/**/*.js' --include='nodes/*.js' node --unhandled-rejections=strict --test test/unit/*.test.js test/integration/*.test.js",
+    "lint": "node scripts/check-syntax.js",
+    "check:pack": "node scripts/check-pack.js",
+    "check:release": "node scripts/check-release.js",
+    "check:editor": "node scripts/check-editor.js",
+    "verify:requirements": "node scripts/check-req-ids.js",
+    "validate:node-red": "node-red-dev validate -p ."
+  },
+  "dependencies": {
+    "@redkern/node-red-kit": "^1.1.0",
+    "prom-client": "^15.1.3"
+  },
+  "devDependencies": {
+    "c8": "12.0.0",
+    "node-red": "^5.0.7",
+    "node-red-dev": "^0.1.6",
+    "node-red-node-test-helper": "0.3.6"
+  },
+  "node-red": {
+    "version": ">=4.1.0 <6.0.0",
+    "nodes": {
+      "redkern-prom": "nodes/prometheus.js"
+    },
+    "plugins": {
+      "redkern-prom-migration": "nodes/migration-plugin.js"
+    }
+  }
+}

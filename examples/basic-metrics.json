@@ -1,0 +1,134 @@
+[
+  {
+    "id": "7a1f0c2e5b3d4a10",
+    "type": "tab",
+    "label": "redkern prom: basics",
+    "disabled": false,
+    "info": ""
+  },
+  {
+    "id": "7a1f0c2e5b3d4a11",
+    "type": "comment",
+    "z": "7a1f0c2e5b3d4a10",
+    "name": "Count events by kind; scrape http://<pod>:9550/metrics",
+    "info": "The exporter allows unauthenticated scrape here for local testing.\nIn production set a metrics token (credential or REDKERN_PROM_METRICS_TOKEN).",
+    "x": 260,
+    "y": 40,
+    "wires": []
+  },
+  {
+    "id": "7a1f0c2e5b3d4a12",
+    "type": "inject",
+    "z": "7a1f0c2e5b3d4a10",
+    "name": "order",
+    "props": [
+      {
+        "p": "payload"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": 0.1,
+    "topic": "",
+    "payload": "{\"kind\":\"order\"}",
+    "payloadType": "json",
+    "x": 130,
+    "y": 100,
+    "wires": [
+      [
+        "7a1f0c2e5b3d4a13"
+      ]
+    ]
+  },
+  {
+    "id": "7a1f0c2e5b3d4a13",
+    "type": "redkern-prom-metric",
+    "z": "7a1f0c2e5b3d4a10",
+    "name": "consume",
+    "metric": "7a1f0c2e5b3d4a20",
+    "operation": "inc",
+    "autoStep": true,
+    "step": "",
+    "stepType": "str",
+    "status": "success",
+    "statusType": "str",
+    "value": "1",
+    "valueType": "num",
+    "duration": "",
+    "durationType": "msg",
+    "durationUnit": "seconds",
+    "timer": "",
+    "labels": [
+      {
+        "name": "kind",
+        "value": "payload.kind",
+        "valueType": "msg"
+      }
+    ],
+    "legacyPayload": false,
+    "x": 320,
+    "y": 100,
+    "wires": [
+      [
+        "7a1f0c2e5b3d4a14"
+      ]
+    ]
+  },
+  {
+    "id": "7a1f0c2e5b3d4a14",
+    "type": "debug",
+    "z": "7a1f0c2e5b3d4a10",
+    "name": "",
+    "active": true,
+    "tosidebar": true,
+    "console": false,
+    "tostatus": false,
+    "complete": "payload",
+    "targetType": "msg",
+    "x": 510,
+    "y": 100,
+    "wires": []
+  },
+  {
+    "id": "7a1f0c2e5b3d4a15",
+    "type": "redkern-prom-exporter",
+    "z": "7a1f0c2e5b3d4a10",
+    "name": "",
+    "mode": "internal",
+    "host": "",
+    "allowUnauthenticated": true,
+    "includeGlobalRegistry": false,
+    "defaultMetrics": true,
+    "prefix": "nodered_",
+    "legacyHostLabel": false,
+    "x": 140,
+    "y": 180,
+    "wires": []
+  },
+  {
+    "id": "7a1f0c2e5b3d4a20",
+    "type": "redkern-prom-metric-config",
+    "name": "",
+    "metricType": "counter",
+    "metricName": "nodered_example_events_total",
+    "help": "Events processed by the example flow",
+    "labelNames": "step,status,process,kind",
+    "buckets": "",
+    "withDuration": false,
+    "durationBuckets": "",
+    "percentiles": "",
+    "maxAgeSeconds": "",
+    "ageBuckets": "",
+    "maxSeriesPerMetric": 100,
+    "allowlist": [
+      {
+        "label": "kind",
+        "values": [
+          "order",
+          "refund"
+        ]
+      }
+    ]
+  }
+]
