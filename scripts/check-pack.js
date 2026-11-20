@@ -11,7 +11,7 @@ const packed = JSON.parse(execFileSync('npm', ['pack', '--dry-run', '--json', '-
 const files = new Set(packed.files.map((file) => file.path));
 const required = [
   'README.md', 'CHANGELOG.md', 'SECURITY.md', 'LICENSE',
-  'nodes/prometheus.js', 'nodes/prometheus.html', 'nodes/migration-plugin.js',
+  'nodes/prometheus.js', 'nodes/prometheus.html',
   'nodes/locales/en-US/prometheus.json', 'nodes/locales/en-US/prometheus.html',
   'nodes/icons/redkern-prom-metric.svg', 'nodes/icons/redkern-prom-exporter.svg',
   'observability/grafana-dashboard.json', 'observability/prometheus-rule.yaml'
@@ -21,7 +21,7 @@ for (const file of files) {
   assert(!/^(test|scripts|docs|\.github)\//.test(file), `npm tarball must not contain ${file}`);
   assert(!/\s2\.(?:js|html)$/.test(file), `npm tarball contains a duplicate file ${file}`);
 }
-for (const [, entry] of Object.entries({ ...pkg['node-red'].nodes, ...pkg['node-red'].plugins })) {
+for (const [, entry] of Object.entries(pkg['node-red'].nodes)) {
   assert(files.has(entry), `registered entry ${entry} is not packed`);
 }
 const editor = fs.readFileSync(path.join(root, 'nodes/prometheus.html'), 'utf8');

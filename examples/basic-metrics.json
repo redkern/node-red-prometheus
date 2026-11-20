@@ -10,8 +10,8 @@
     "id": "7a1f0c2e5b3d4a11",
     "type": "comment",
     "z": "7a1f0c2e5b3d4a10",
-    "name": "Count events by kind; scrape http://<pod>:9550/metrics",
-    "info": "The exporter allows unauthenticated scrape here for local testing.\nIn production set a metrics token (credential or REDKERN_PROM_METRICS_TOKEN).",
+    "name": "Count events by kind; scrape http://<pod>:9550/redkern/prom/metrics",
+    "info": "The exporter needs REDKERN_PROM_METRICS_TOKEN in the Node-RED environment; Prometheus sends it as a bearer token.\nWithout it, switch the exporter to the admin API mode.",
     "x": 260,
     "y": 40,
     "wires": []
@@ -66,7 +66,6 @@
         "valueType": "msg"
       }
     ],
-    "legacyPayload": false,
     "x": 320,
     "y": 100,
     "wires": [
@@ -96,15 +95,13 @@
     "z": "7a1f0c2e5b3d4a10",
     "name": "",
     "mode": "internal",
-    "host": "",
-    "allowUnauthenticated": true,
     "includeGlobalRegistry": false,
     "defaultMetrics": true,
     "prefix": "nodered_",
-    "legacyHostLabel": false,
     "x": 140,
     "y": 180,
-    "wires": []
+    "wires": [],
+    "hostLabel": false
   },
   {
     "id": "7a1f0c2e5b3d4a20",

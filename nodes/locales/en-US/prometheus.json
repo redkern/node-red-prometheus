@@ -43,15 +43,11 @@
       "duration": "Duration",
       "timer": "Timer key",
       "labels": "Extra labels",
-      "legacyPayload": "Accept legacy msg.payload { op, val, labels }",
       "mode": "Serve on",
-      "host": "Bind host",
-      "token": "Metrics token",
-      "allowUnauthenticated": "Allow unauthenticated scrape",
       "includeGlobalRegistry": "Include prom-client global registry",
       "defaultMetrics": "Collect default metrics",
       "prefix": "Prefix",
-      "legacyHostLabel": "Add legacy host label"
+      "hostLabel": "Add host label"
     },
     "type": {
       "counter": "Counter",
@@ -80,7 +76,6 @@
       "labelNames": "step,status,process",
       "buckets": "0.005, 0.05, 0.5, 5",
       "percentiles": "0.5, 0.9, 0.99",
-      "host": "from REDKERN_PROM_HOST or 0.0.0.0",
       "timer": "defaults to the metric config id",
       "label": "label",
       "values": "comma-separated values"
@@ -91,11 +86,10 @@
       "maxSeries": "New label combinations above this limit are dropped and counted in redkern_prom_dropped_series_total.",
       "allowlist": "Values outside the list are written as \"other\".",
       "cardinality": "Keep label values bounded: never use IDs, UUIDs or timestamps.",
-      "token": "Prometheus sends it as Authorization: Bearer. REDKERN_PROM_METRICS_TOKEN is used when this is empty.",
-      "allowUnauthenticated": "Only for in-cluster scraping where Kubernetes isolates the network.",
-      "port": "Port 9550 by default (REDKERN_PROM_INTERNAL_PORT), path /metrics.",
+      "token": "Requires REDKERN_PROM_METRICS_TOKEN: Prometheus sends it as Authorization: Bearer. Without it the exporter stays red; use the admin API mode instead.",
+      "port": "Kit internal listener on port 9550 (REDKERN_PROM_INTERNAL_PORT), path /redkern/prom/metrics.",
       "admin": "Served at <httpAdminRoot>/redkern/prom/metrics with permission redkern.prom.read; requires adminAuth.",
-      "legacyHostLabel": "Only for flows migrated from nodered-metrics: keeps existing queries working."
+      "hostLabel": "Duplicates the pod label added by Kubernetes service discovery; enable only for dashboards that query host."
     },
     "button": {
       "addAllowlist": "allowed values"

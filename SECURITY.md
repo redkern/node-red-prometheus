@@ -13,7 +13,6 @@ vulnerability. You will get an acknowledgement within 5 working days.
 ## Hardening notes
 
 - Keep the exporter on the dedicated port (9550). Never expose it through an ingress.
-- Prefer a metrics token. Use "Allow unauthenticated scrape" only where Kubernetes network policies limit access to the
-  Prometheus scraper.
+- The dedicated port always requires the metrics token (`REDKERN_PROM_METRICS_TOKEN`); keep it in a Kubernetes Secret.
 - The metrics token is redacted from palette logs; it must be unique and must not be reused by other route classes.
 - Label values are exported verbatim: never put personal data, secrets or identifiers into labels.

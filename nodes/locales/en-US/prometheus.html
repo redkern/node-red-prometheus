@@ -27,9 +27,6 @@
         <dt>any message</dt>
         <dd>Each message triggers one metric write. Values and labels are read from the message, context or environment
             as configured.</dd>
-        <dt class="optional">payload <span class="property-type">object</span></dt>
-        <dd>Only with <i>Accept legacy msg.payload</i>: <code>{ op, val, labels }</code> overrides the action (<code>inc</code>,
-            <code>dec</code>, <code>set</code>, <code>observe</code>), the value (seconds for observe) and adds labels.</dd>
         <dt class="optional">redkern.prom.timers <span class="property-type">object</span></dt>
         <dd>Read by <i>Stop timer</i>.</dd>
     </dl>
@@ -57,19 +54,19 @@
 <script type="text/html" data-help-name="redkern-prom-exporter">
     <p>Serves <code>/metrics</code> for Prometheus: this palette's metrics, default Node.js metrics and the metrics of other redkern palettes.</p>
     <h3>Details</h3>
-    <p><b>Dedicated port</b> (default): a separate listener on port 9550 (<code>REDKERN_PROM_INTERNAL_PORT</code>) at path
-       <code>/metrics</code>, bound to <b>Bind host</b>, <code>REDKERN_PROM_HOST</code> or <code>0.0.0.0</code>.
-       The public <code>httpNode</code> port is never used.</p>
-    <p>Authentication: Prometheus sends <code>Authorization: Bearer &lt;token&gt;</code>. The token comes from the
-       <b>Metrics token</b> credential, otherwise from <code>REDKERN_PROM_METRICS_TOKEN</code>. Without a token the exporter
-       starts only with <b>Allow unauthenticated scrape</b>, meant for in-cluster scraping where the network is isolated.</p>
-    <p><b>Node-RED admin API</b>: <code>GET &lt;httpAdminRoot&gt;/redkern/prom/metrics</code> with permission
-       <code>redkern.prom.read</code>. Requires <code>adminAuth</code>; answers 503 when no exporter is active.</p>
+    <p><b>Dedicated port</b> (default): the kit internal listener on port 9550 (<code>REDKERN_PROM_INTERNAL_PORT</code>)
+       at <code>/redkern/prom/metrics</code>. The public <code>httpNode</code> port is never used.</p>
+    <p>Authentication: Prometheus sends <code>Authorization: Bearer &lt;token&gt;</code> with the value of
+       <code>REDKERN_PROM_METRICS_TOKEN</code> (32-4096 printable characters, not reused by other routes).
+       Without it the exporter stays red in this mode.</p>
+    <p><b>Node-RED admin API</b>: the same Node-RED port, <code>GET &lt;httpAdminRoot&gt;/redkern/prom/metrics</code> with
+       permission <code>redkern.prom.read</code>. Requires <code>adminAuth</code>; answers 503 when no exporter is active.</p>
     <p>Only one exporter runs per Node-RED instance; a second one turns red and does not open a port.</p>
     <p>Other redkern palettes (gateway, snowflake, redis, ...) register their metrics with this exporter automatically and
        stop serving them on their own ports. A metric name that appears twice is served once, with a warning.</p>
     <p><b>Collect default metrics</b> adds process, heap, GC and event-loop metrics with the <code>nodered_</code> prefix and
-       <code>nodered_flows_deploy_total</code>. <b>Add legacy host label</b> is only for flows migrated from nodered-metrics.</p>
+       <code>nodered_flows_deploy_total</code>. <b>Add host label</b> duplicates the <code>pod</code> label from Kubernetes
+       service discovery and is off by default.</p>
     <p><b>Include prom-client global registry</b> adds the global registry of this palette's own prom-client copy.</p>
     <h3>References</h3>
     <ul>

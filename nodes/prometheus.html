@@ -144,8 +144,7 @@
             durationType: { value: "msg" },
             durationUnit: { value: "seconds" },
             timer: { value: "" },
-            labels: { value: [] },
-            legacyPayload: { value: false }
+            labels: { value: [] }
         },
         paletteLabel: function () { return this._(NS + "paletteLabel.metric"); },
         label: function () {
@@ -225,15 +224,10 @@
         defaults: {
             name: { value: "" },
             mode: { value: "internal" },
-            host: { value: "" },
-            allowUnauthenticated: { value: false },
             includeGlobalRegistry: { value: false },
             defaultMetrics: { value: true },
             prefix: { value: "nodered_", validate: function (v) { return v === "" || METRIC_NAME.test(v); } },
-            legacyHostLabel: { value: false }
-        },
-        credentials: {
-            token: { type: "password" }
+            hostLabel: { value: false }
         },
         paletteLabel: function () { return this._(NS + "paletteLabel.exporter"); },
         label: function () {
@@ -379,11 +373,6 @@
         <ol id="node-input-label-list"></ol>
     </div>
     <div class="form-tips" data-i18n="redkern-prom.hint.cardinality"></div>
-    <div class="form-row">
-        <label for="node-input-legacyPayload">&nbsp;</label>
-        <input type="checkbox" id="node-input-legacyPayload" style="display:inline-block; width:auto; vertical-align:top;">
-        <label for="node-input-legacyPayload" style="width:auto" data-i18n="redkern-prom.field.legacyPayload"></label>
-    </div>
 </script>
 
 <script type="text/html" data-template-name="redkern-prom-exporter">
@@ -401,21 +390,7 @@
     </div>
     <div class="form-tips redkern-prom-internal" data-i18n="redkern-prom.hint.port"></div>
     <div class="form-tips redkern-prom-admin" data-i18n="redkern-prom.hint.admin"></div>
-    <div class="form-row redkern-prom-internal">
-        <label for="node-input-host"><i class="fa fa-globe"></i> <span data-i18n="redkern-prom.field.host"></span></label>
-        <input type="text" id="node-input-host" data-i18n="[placeholder]redkern-prom.placeholder.host">
-    </div>
-    <div class="form-row redkern-prom-internal">
-        <label for="node-input-token"><i class="fa fa-key"></i> <span data-i18n="redkern-prom.field.token"></span></label>
-        <input type="password" id="node-input-token">
-    </div>
     <div class="form-tips redkern-prom-internal" data-i18n="redkern-prom.hint.token"></div>
-    <div class="form-row redkern-prom-internal">
-        <label for="node-input-allowUnauthenticated">&nbsp;</label>
-        <input type="checkbox" id="node-input-allowUnauthenticated" style="display:inline-block; width:auto; vertical-align:top;">
-        <label for="node-input-allowUnauthenticated" style="width:auto" data-i18n="redkern-prom.field.allowUnauthenticated"></label>
-    </div>
-    <div class="form-tips redkern-prom-internal" data-i18n="redkern-prom.hint.allowUnauthenticated"></div>
     <div class="form-row">
         <label for="node-input-includeGlobalRegistry">&nbsp;</label>
         <input type="checkbox" id="node-input-includeGlobalRegistry" style="display:inline-block; width:auto; vertical-align:top;">
@@ -432,9 +407,9 @@
         <input type="text" id="node-input-prefix">
     </div>
     <div class="form-row redkern-prom-defaults">
-        <label for="node-input-legacyHostLabel">&nbsp;</label>
-        <input type="checkbox" id="node-input-legacyHostLabel" style="display:inline-block; width:auto; vertical-align:top;">
-        <label for="node-input-legacyHostLabel" style="width:auto" data-i18n="redkern-prom.field.legacyHostLabel"></label>
+        <label for="node-input-hostLabel">&nbsp;</label>
+        <input type="checkbox" id="node-input-hostLabel" style="display:inline-block; width:auto; vertical-align:top;">
+        <label for="node-input-hostLabel" style="width:auto" data-i18n="redkern-prom.field.hostLabel"></label>
     </div>
-    <div class="form-tips redkern-prom-defaults" data-i18n="redkern-prom.hint.legacyHostLabel"></div>
+    <div class="form-tips redkern-prom-defaults" data-i18n="redkern-prom.hint.hostLabel"></div>
 </script>

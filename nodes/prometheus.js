@@ -2,14 +2,12 @@
 
 const { getPalette } = require('../lib/palette.js');
 const { normalizeDefinition } = require('../lib/registry.js');
-const { createListener } = require('../lib/listener.js');
 
 const TYPE_CONFIG = 'redkern-prom-metric-config';
 const TYPE_METRIC = 'redkern-prom-metric';
 const TYPE_EXPORTER = 'redkern-prom-exporter';
 const AUTO_LABELS = Object.freeze(['step', 'status', 'process']);
 const OPERATIONS = Object.freeze(['inc', 'dec', 'set', 'observe', 'startTimer', 'stopTimer']);
-const LEGACY_OPERATIONS = Object.freeze(['inc', 'dec', 'set', 'observe']);
 const VALUE_TYPES = Object.freeze(['msg', 'flow', 'global', 'env', 'num', 'str']);
 const PREFIX = /^(?:[a-zA-Z_:][a-zA-Z0-9_:]*)?$/;
 
@@ -93,7 +91,6 @@ module.exports = function (RED) {
     const k = rk.bind(node);
     const metricConfig = RED.nodes.getNode(config.metric);
     const operation = OPERATIONS.includes(config.operation) ? config.operation : 'inc';
-    const legacyPayload = config.legacyPayload === true;
     const autoStep = config.autoStep !== false;
     const timerKey = String(config.timer || config.metric || '');
     const labelRows = Array.isArray(config.labels) ? config.labels.filter((row) => row && typeof row.name === 'string' && row.name.trim()) : [];
@@ -148,8 +145,7 @@ module.exports = function (RED) {
         if (rk.enabled) warnOnce('METRIC_UNAVAILABLE', 'Metric configuration is missing or invalid; metric write was skipped');
         return undefined;
       }
-      const legacy = legacyPayload ? legacyMetricPayload(msg) : null;
-      const op = legacy ? legacy.op : operation;
+      const op = operation;
 
       if (op === 'startTimer') {
         const timers = timersOf(msg, true);
@@ -196,8 +192,6 @@ module.exports = function (RED) {
         }
         delete timers[timerKey];
         values.value = (now() - started) / 1000;
-      } else if (legacy) {
-        values.value = Number(legacy.val);
       } else if (op === 'observe') {
         evaluate('value', config.duration, config.durationType || 'num');
       } else {
@@ -206,18 +200,12 @@ module.exports = function (RED) {
 
       const finish = () => {
         let value = Number(values.value);
-        if (op === 'observe' && !legacy && config.durationUnit === 'ms') value /= 1000;
+        if (op === 'observe' && config.durationUnit === 'ms') value /= 1000;
         const labels = {};
         for (const key of Object.keys(values)) {
           if (!key.startsWith('label:')) continue;
           const labelValue = toLabelValue(values[key]);
           if (labelValue !== undefined) labels[key.slice(6)] = labelValue;
-        }
-        if (legacy && legacy.labels) {
-          for (const [name, labelValue] of Object.entries(legacy.labels)) {
-            const converted = toLabelValue(labelValue);
-            if (converted !== undefined) labels[name] = converted;
-          }
         }
         const extra = Object.keys(labels).filter((name) => !declared.includes(name));
         const missing = declared.filter((name) => labels[name] === undefined);
@@ -250,7 +238,7 @@ module.exports = function (RED) {
       mode,
       defaultMetrics: config.defaultMetrics !== false,
       prefix,
-      legacyHostLabel: config.legacyHostLabel === true,
+      hostLabel: config.hostLabel === true,
       includeGlobalRegistry: config.includeGlobalRegistry === true
     };
     if (!rk.enabled) return;
@@ -277,40 +265,16 @@ module.exports = function (RED) {
       return;
     }
 
-    if (!palette.port.ok) {
-      k.status('error', 'invalid port');
-      return;
-    }
-    const credentialToken = k.readSecret('token');
-    const token = credentialToken || palette.envToken;
-    let auth;
-    if (token) auth = { mode: 'token', token };
-    else if (config.allowUnauthenticated === true) auth = { mode: 'none' };
-    else {
-      k.log.error('Set a metrics token (exporter credentials or REDKERN_PROM_METRICS_TOKEN) or enable "Allow unauthenticated scrape"', { key: 'TOKEN_REQUIRED' });
+    if (!k.internalServer) {
+      k.log.error('The dedicated metrics port needs REDKERN_PROM_METRICS_TOKEN (or redkernPromExporterMetricsToken in settings.js); use the admin API mode otherwise', { key: 'TOKEN_REQUIRED' });
       k.status('error', 'token required');
       return;
     }
-    if (token && config.allowUnauthenticated === true) {
-      k.log.warn('A metrics token is configured, so "Allow unauthenticated scrape" is ignored', { key: 'TOKEN_OVERRIDES_UNAUTHENTICATED' });
-    }
-    const host = String(config.host || '').trim() || rk.config.value.host;
-    const listener = createListener({
-      host,
-      port: palette.port.value,
-      auth,
-      log: k.log,
-      render: async () => ({ status: 200, body: await palette.render(), contentType: palette.contentType })
-    });
-    k.onStart(async (attempt) => {
-      await listener.listen();
-      attempt.onClose(() => listener.close());
-      k.status('ok', `port ${palette.port.value}`);
-    }, { startAlertMs: 30000 }).catch(() => {});
+    // Kit internal server: lazy listener with per-node leases, retry with backoff and status overlays.
+    const lease = k.internalServer.acquire(node.id, { node });
+    k.track(lease.ready.then(() => k.status('ok', `port ${rk.config.value.internalPort}`)), { label: 'metrics listener' });
   }
-  RED.nodes.registerType(TYPE_EXPORTER, ExporterNode, {
-    credentials: { token: { type: 'password' } }
-  });
+  RED.nodes.registerType(TYPE_EXPORTER, ExporterNode);
 };
 
 function splitList(value) {
@@ -333,15 +297,6 @@ function parseAllowlist(rows) {
     if (values.length) allowlist[row.label.trim()] = values;
   }
   return allowlist;
-}
-
-function legacyMetricPayload(msg) {
-  const payload = msg && msg.payload;
-  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return null;
-  if (typeof payload.op !== 'string' || !Object.hasOwn(payload, 'val')) return null;
-  if (!LEGACY_OPERATIONS.includes(payload.op)) return null;
-  const labels = payload.labels || payload.Labels;
-  return { op: payload.op, val: payload.val, labels: labels && typeof labels === 'object' && !Array.isArray(labels) ? labels : null };
 }
 
 function timersOf(msg, create) {
@@ -381,4 +336,4 @@ function evaluateProperty(RED, node, value, type, msg) {
   return RED.util.evaluateNodeProperty(value, valueType, node, msg);
 }
 
-module.exports.internals = { splitList, parseAllowlist, legacyMetricPayload, toLabelValue, timersOf };
+module.exports.internals = { splitList, parseAllowlist, toLabelValue, timersOf };

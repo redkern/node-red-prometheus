@@ -8,7 +8,8 @@ const path = require('node:path');
 
 const root = path.join(__dirname, '..');
 const spec = fs.readFileSync(path.join(root, 'docs/spec.md'), 'utf8');
-const deferred = new Set(['PRM-MET-7']); // ships in 1.1.0 together with kit trace support (KIT-TRC-1)
+// PRM-MET-7 ships in 1.1.0 with kit trace support (KIT-TRC-1); migration requirements were dropped (spec section 13, В5).
+const deferred = new Set(['PRM-MET-7', 'PRM-MET-5', 'PRM-MIG-1', 'PRM-MIG-2', 'PRM-MIG-3']);
 const required = [...new Set([...spec.matchAll(/\bPRM-[A-Z]+-\d+\b/g)].map((m) => m[0]))].filter((id) => !deferred.has(id)).sort();
 const roots = ['README.md', 'lib', 'nodes', 'test', 'observability'];
 const found = new Set();

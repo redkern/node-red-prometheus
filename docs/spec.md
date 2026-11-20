@@ -28,15 +28,12 @@
 | npm / GitHub | `@redkern/node-red-prometheus` / `redkern/node-red-prometheus` |
 | Префікс типів | `redkern-prom-` |
 | Категорія | `redkern prom` |
-| Env | `REDKERN_PROM_ENABLED`, `REDKERN_PROM_INTERNAL_PORT` (дефолт 9550), `REDKERN_PROM_HOST`, `REDKERN_PROM_METRICS_TOKEN` (альтернатива credentials експортера) |
+| Env | `REDKERN_PROM_ENABLED`, `REDKERN_PROM_INTERNAL_PORT` (дефолт 9550), `REDKERN_PROM_METRICS_TOKEN` (обов'язковий для окремого порту; див. розділ 13, В1) |
 | settings.js | `redkern.prom` (див. розділ 13, В4: фактичні імена за конвенцією kit) |
 | Логи | `[redkern:prom]` |
 
-| Старий | Новий |
-| --- | --- |
-| `nodered-metric-config` | `redkern-prom-metric-config` |
-| `nodered-metric` | `redkern-prom-metric` |
-| `nodered-metrics-exporter` | `redkern-prom-exporter` |
+Типи старого пакета `nodered-metric-config`, `nodered-metric` і `nodered-metrics-exporter` мають відповідники
+`redkern-prom-metric-config`, `redkern-prom-metric` і `redkern-prom-exporter`, але автоматичної міграції немає (розділ 13, В5).
 
 Дані, які НЕ змінюються:
 
@@ -44,23 +41,8 @@
 - Дефолтний префікс default metrics `nodered_`.
 - Автоматична duration-метрика counter: `<name без _total>_duration_seconds`.
 
-Міграція:
-
-- PRM-MIG-1. Палітра реєструє плагін типу `redkern-migration-descriptor` зі своїм дескриптором (MIG-ARCH-1), окремого
-  HTTP-роуту немає. Дескриптор містить мапінг трьох типів з портами і `configRefs`, legacy-лейбл `host` і підтримку
-  legacy-формату `msg.payload`. Нова палітра пише у власний реєстр, а не в дефолтний реєстр prom-client, тож під час
-  співіснування зі старою палітрою повторної реєстрації метрик немає, а її серії відрізняються від старих портом
-  ендпоінта (PRM-MIG-3).
-  *Перевірка:* `test/unit/migration.test.js` (мапінг, поля дескриптора = defaults нових типів, credentials).
-- PRM-MIG-2. **Scrape-конфіг.** Стара палітра віддає `/metrics` на порту `httpNode`, нова на 9550. Перед міграцією
-  першого табу Prometheus має скрейпити обидва ендпоінти (анотації поду або ServiceMonitor), інакше метрики мігрованих
-  табів зникнуть з дашбордів. Старий ендпоінт прибирається зі scrape-конфігу лише після видалення старої палітри з образу.
-  *Перевірка:* README, розділ «Migration», і рев'ю Helm values перед хвилею 2.
-- PRM-MIG-3. **Перехідний період.** Поки таби мігруються по одному, одна й та сама метрика рахується у двох реєстрах:
-  старі таби пишуть у стару конфіг-ноду, мігровані в нову (MIG-APP-5). Для counter і histogram це коректно: кожна серія
-  рахує лише свої інкременти, і `sum` по двох ендпоінтах дає правильний підсумок. Для gauge значення з двох ендпоінтів
-  неоднозначні до завершення міграції, тож README радить мігрувати таби з gauge-метриками одним кроком.
-  *Перевірка:* README, розділ «Migration»; критерій приймання 6 у dev.
+Міграція: **не входить** (рішення 2026-11-20). Вимоги PRM-MIG-1..3 і legacy-формат `msg.payload` (PRM-MET-5) зняті,
+дескриптор migrate не постачається (розділ 13, В5).
 
 ## 4. Реєстр
 
@@ -97,7 +79,7 @@
 - PRM-MET-3. Значення і лейбли через TypedInput (`msg`, `flow`, `global`, `env`, `num`, `str`). JSONata не підтримується.
   *Перевірка:* integration (msg, flow, global, num, str; env через `NR_FLOW_NAME`).
 - PRM-MET-4. Автолейбли `step`, `status`, `process` зберігаються. *Перевірка:* integration.
-- PRM-MET-5. Legacy-формат `msg.payload = { op, val, labels }` підтримується для нод з migrate. *Перевірка:* integration.
+- ~~PRM-MET-5~~. Знято разом з міграцією (розділ 13, В5).
 - PRM-MET-6. Нода метрики ніколи не зупиняє флоу: помилка запису метрики дає `warnOnce`, `msg` проходить далі.
   *Перевірка:* integration (зокрема з `REDKERN_PROM_ENABLED=false`).
 - PRM-MET-7. Операція `observeAge` для histogram: спостерігає `now - msg.redkern.trace.startedAt` у секундах (KIT-TRC-1),
@@ -119,8 +101,10 @@
 ## 7. Експорт
 
 - PRM-EXP-1. Дефолт: окремий HTTP-листенер через `createInternalServer` з kit на порту 9550 з таблиці доменів kit
-  (перевизначається `REDKERN_PROM_INTERNAL_PORT`), `host` з конфігу або env. *Див. розділ 13, В1.*
-- PRM-EXP-2. Режим `httpAdmin` з правом `redkern.prom.read` як альтернатива. Режиму `httpNode` немає. *Див. В2.*
+  (перевизначається `REDKERN_PROM_INTERNAL_PORT`). Роут kit: `/redkern/prom/metrics`; адресу bind обирає kit
+  (`0.0.0.0` для token-роутів), тож поле `host` і `REDKERN_PROM_HOST` прибрані (розділ 13, В1).
+- PRM-EXP-2. Режим `httpAdmin` (той самий порт, що й Node-RED) з правом `redkern.prom.read` як альтернатива.
+  Режиму `httpNode` немає. *Див. В2.*
 - PRM-EXP-3. Роут реєструється один раз у замиканні палітри (`createRouteRegistry`); без активного експортера відповідь 503.
 - PRM-EXP-4. Роут `/metrics` має власний клас авторизації (KIT-HTTP-6): токен `metrics`, окремий від токенів інших
   палітр, або явний прапорець `allowUnauthenticated` для скрейпу всередині кластера, де мережу ізолює Kubernetes.
@@ -159,13 +143,12 @@
 2. 10 000 унікальних значень лейбла дають рівно `maxSeriesPerMetric` серій і відповідний лічильник дропів.
 3. Redeploy без змін не скидає лічильники.
 4. Видалення експортера дає 503, а не 404 чи старий вміст (див. В3 для режиму окремого порту).
-5. Дашборд «Nodered | Runtime overview» працює на метриках нової палітри без змін запитів (з увімкненим legacy-лейблом `host`).
-6. Під час перехідного періоду Prometheus скрейпить обидва ендпоінти; `sum(rate(...))` по counter-метриці дає те саме
-   значення, що до міграції.
+5. Дашборд «Nodered | Runtime overview» працює на метриках нової палітри без змін запитів (з увімкненим лейблом `host`).
+6. ~~Перехідний період міграції~~: знято разом з міграцією.
 7. Друга нода експортера отримує червоний статус, порт 9550 тримає перша.
 8. Джерело з невідомою `version` ігнорується з `warn`; дублікат імені метрики пропускається з `warnOnce`, експорт не ламається.
 
-Критерії 1-4, 7, 8 покриті автотестами; 5 і 6 перевіряються в dev на копії продових флоу (етап rc.1).
+Критерії 1-4, 7, 8 покриті автотестами; 5 перевіряється в dev на копії продових флоу (етап rc.1).
 
 ## 11. Етапи
 
@@ -174,7 +157,7 @@
 | 1.0.0-alpha.1 | власний реєстр, metric-config, metric |
 | 1.0.0-alpha.2 | експортер на окремому порту, default metrics |
 | 1.0.0-beta.1 | ліміт кардинальності, таймери |
-| 1.0.0-rc.1 | migrate і перевірка на продових дашбордах |
+| 1.0.0-rc.1 | перевірка на продових дашбордах |
 | 1.0.0 | перший продакшн-реліз |
 
 У npm публікується лише 1.0.0 і вище; pre-release виходять як GitHub Release з tarball (стандарт kit, розділ 8).
@@ -189,34 +172,36 @@
 
 ## 13. Відступи (KIT-NR-17)
 
-**В1. Власний листенер замість `createInternalServer` (PRM-EXP-1, PRM-EXP-4).** У kit 1.1.0 `createInternalServer`
-приймає лише роути `auth: 'local'` (тільки loopback) або токен, відомий на момент `kit.init` з env/settings. Prometheus
-скрейпить IP пода, а PRM-EXP-4 вимагає ще й режим `allowUnauthenticated` і токен з credentials експортера. Тому палітра
-має мінімальний листенер (`lib/listener.js`) на примітивах kit (`extractToken`, `secureCompare`, `withTimeout`) з тими
-самими обмеженнями: `exclusive` bind, ліміт паралельних запитів, таймаути заголовків і обробника, без query-токенів.
-Повернення до kit: щойно kit отримає `auth: 'none'` і токен з рантайму (пропозиція на kit 1.2.0, KIT-HTTP-6).
+**В1. Окремий порт лише через kit і лише з токеном (PRM-EXP-1, PRM-EXP-4).** Рішення 2026-11-20: листенер або
+кітовський (`createInternalServer`), або той самий порт, що й Node-RED (режим httpAdmin), власного листенера немає.
+`createInternalServer` у kit 1.1.0 знає лише роути `auth: 'local'` (loopback) і токен, відомий на момент `kit.init`,
+тому:
+- токен береться лише з `REDKERN_PROM_METRICS_TOKEN` або `redkernPromExporterMetricsToken`, а не з credentials ноди;
+- режиму `allowUnauthenticated` немає: Prometheus завжди надсилає `Authorization: Bearer`;
+- без токена kit-листенер не оголошується, експортер у режимі окремого порту червоний (`token required`), режим
+  httpAdmin і решта палітри працюють; невалідний токен або порт вимикає всю палітру (поведінка kit, KIT-CFG-7);
+- шлях `/redkern/prom/metrics` (routeBase kit), bind `0.0.0.0` обирає kit.
+`allowUnauthenticated` і токен з рантайму можна повернути, коли kit отримає їх (пропозиція на kit 1.2.0, KIT-HTTP-6).
 
 **В2. Content-Type у режимі httpAdmin (PRM-EXP-2).** Фасад admin-роутів kit 1.1.0 забороняє media type з
 `version=0.0.4`. Тому admin-режим віддає той самий текст 0.0.4 з `text/plain; charset=utf-8`; Prometheus 2.x і 3.x
 розбирають `text/plain` як текстовий формат 0.0.4. Окремий порт віддає точний `text/plain; version=0.0.4; charset=utf-8`.
 
 **В3. «503 після видалення експортера» в режимі окремого порту (критерій 4).** У режимі httpAdmin роут лишається і
-відповідає 503. У режимі окремого порту листенер закривається разом з експортером (порт не тримається без власника),
-тож Prometheus бачить `connection refused`, `up == 0` і алерт `RedkernPromExporterDown`; старого вмісту немає в жодному
-режимі.
+відповідає 503. У режимі окремого порту kit закриває листенер разом з останнім лізом, тож Prometheus бачить
+`connection refused`, `up == 0` і алерт `RedkernPromExporterDown`; старого вмісту немає в жодному режимі.
 
 **В4. Імена налаштувань settings.js.** Kit читає налаштування палітри за конвенцією Node-RED з префіксом типу
-(`readSettings`), а не з вкладеного об'єкта `redkern.prom`. Фактичні імена: `redkernPromExporterHost`,
-`redkernPromExporterInternalPort`, `redkernPromExporterMetricsToken`, `redkernPromExporterEnabled`.
+(`readSettings`), а не з вкладеного об'єкта `redkern.prom`. Фактичні імена: `redkernPromExporterInternalPort`,
+`redkernPromExporterMetricsToken`, `redkernPromExporterEnabled`.
 
-**В5. PRM-MET-7 (`observeAge`) відкладено.** ТЗ прив'язує її до kit 1.1.0 з trace (KIT-TRC-1), але опублікований kit
+**В5. Міграції немає.** Рішення 2026-11-20: дескриптор migrate, legacy-формат `msg.payload` і перехідний період не
+постачаються (знято PRM-MIG-1..3, PRM-MET-5, критерій 6). Лейбл `host` у default metrics лишається як опція
+`hostLabel` (PRM-DEF-2, вимкнений).
+
+**В6. PRM-MET-7 (`observeAge`) відкладено.** ТЗ прив'язує її до kit 1.1.0 з trace (KIT-TRC-1), але опублікований kit
 1.1.0 модуля trace не містить. Операція виходить у палітрі 1.1.0 разом з kit, що його має.
 
-**В6. Нода `metric` не використовує `k.onInput` kit.** У kit 1.1.0 `onInput` при вимкненій палітрі завершує
+**В7. Нода `metric` не використовує `k.onInput` kit.** У kit 1.1.0 `onInput` при вимкненій палітрі завершує
 повідомлення без `send`, а при переповненні черги віддає помилку; це суперечить PRM-MET-6. Нода `metric` має власний
-синхронний обробник `input`, який завжди викликає `send(msg)` і `done()`, а kit використовує для логів, статусу і закриття.
-
-**В7. Форма дескриптора migrate.** JSON Schema migrate (MIG-ARCH-1) ще не опублікована, тож форма дескриптора
-(`lib/migration.js`) попередня: `types[]` з `from`, `to`, `when`, `ports`, `configRefs`, `keep`, `set`, `foldInto`.
-`migrateFlow()` у тому ж модулі є еталонною реалізацією, на якій тести перевіряють мапінг. Після публікації схеми
-дескриптор приводиться до неї до 1.0.0.
+обробник `input`, який завжди викликає `send(msg)` і `done()`, а kit використовує для логів, статусу і закриття.

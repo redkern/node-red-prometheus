@@ -60,7 +60,6 @@
     "durationUnit": "seconds",
     "timer": "",
     "labels": [],
-    "legacyPayload": false,
     "x": 290,
     "y": 100,
     "wires": [
@@ -113,7 +112,6 @@
     "durationUnit": "seconds",
     "timer": "",
     "labels": [],
-    "legacyPayload": false,
     "x": 590,
     "y": 100,
     "wires": [

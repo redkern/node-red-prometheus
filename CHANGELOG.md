@@ -9,11 +9,12 @@ Release tarball; npm publication starts at 1.0.0.
   conflict detection (PRM-REG-1..5).
 - `redkern-prom-metric-config`, `redkern-prom-metric` and `redkern-prom-exporter` node types (PRM-MET-1..6).
 - Per-metric cardinality limit, label allowlists and `redkern_prom_dropped_series_total` (PRM-CARD-1..4).
-- Exporter on port 9550 with token or explicit unauthenticated mode, optional admin API mode (PRM-EXP-1..5).
-- Default Node.js metrics with optional legacy `host` label and `nodered_flows_deploy_total` (PRM-DEF-1..3).
+- Exporter on the kit internal listener (port 9550, `/redkern/prom/metrics`, bearer token from
+  `REDKERN_PROM_METRICS_TOKEN`) or on the Node-RED admin API (PRM-EXP-1..5).
+- Default Node.js metrics with optional `host` label and `nodered_flows_deploy_total` (PRM-DEF-1..3).
 - Receiver for metrics of other redkern palettes over the kit protocol (PRM-REG-6).
-- Migration descriptor for `@yroshcha/node-red-contrib-nodered-metrics` (PRM-MIG-1).
 - Grafana dashboard and PrometheusRule in `observability/` (PRM-MET-8).
 
-Not included: `observeAge` (PRM-MET-7) waits for kit trace support. Deviations from the specification are listed in
+Not included: `observeAge` (PRM-MET-7) waits for kit trace support; no migration from
+`@yroshcha/node-red-contrib-nodered-metrics`. Deviations from the specification are listed in
 `docs/spec.md`, section 13.

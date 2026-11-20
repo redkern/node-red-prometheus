@@ -12,7 +12,7 @@ const promNodes = require('../../nodes/prometheus.js');
 helper.init(require.resolve('node-red'));
 
 const PORT = 19650;
-const URL = `http://127.0.0.1:${PORT}/metrics`;
+const URL = `http://127.0.0.1:${PORT}/redkern/prom/metrics`;
 const TOKEN = 't'.repeat(40);
 const statuses = new Map();
 const originalStatus = Node.prototype.status;
@@ -22,6 +22,8 @@ Node.prototype.status = function (status) {
 };
 
 process.env.REDKERN_PROM_INTERNAL_PORT = String(PORT);
+process.env.REDKERN_PROM_METRICS_TOKEN = TOKEN;
+const AUTH = { authorization: `Bearer ${TOKEN}` };
 
 const tab = { id: 'f1', type: 'tab', label: 'Orders flow' };
 
@@ -33,10 +35,10 @@ function metricNode(overrides = {}) {
   return { id: 'm1', type: 'redkern-prom-metric', z: 'f1', name: 'consume', metric: 'c1', operation: 'inc', autoStep: true, status: 'success', statusType: 'str', value: '1', valueType: 'num', labels: [{ name: 'kind', value: 'payload.kind', valueType: 'msg' }], wires: [['out']], ...overrides };
 }
 
-const exporter = (overrides = {}) => ({ id: 'e1', type: 'redkern-prom-exporter', z: 'f1', mode: 'internal', allowUnauthenticated: true, defaultMetrics: true, prefix: 'nodered_', legacyHostLabel: false, ...overrides });
+const exporter = (overrides = {}) => ({ id: 'e1', type: 'redkern-prom-exporter', z: 'f1', mode: 'internal', defaultMetrics: true, prefix: 'nodered_', hostLabel: false, ...overrides });
 const out = { id: 'out', type: 'helper', z: 'f1' };
 
-async function scrape(headers = {}) {
+async function scrape(headers = AUTH) {
   for (let attempt = 0; attempt < 40; attempt += 1) {
     try {
       const response = await fetch(URL, { headers });
@@ -142,22 +144,6 @@ test('observe on a counter uses its duration histogram; ms are converted to seco
   assert.match(text, /^it_events_duration_seconds_sum 0.25$/m);
 });
 
-test('PRM-MET-5: legacy msg.payload { op, val, labels } on migrated nodes', async () => {
-  await helper.load(promNodes, [
-    tab,
-    { id: 'g1', type: 'redkern-prom-metric-config', metricType: 'gauge', metricName: 'it_queue', labelNames: 'queue' },
-    metricNode({ metric: 'g1', legacyPayload: true, labels: [] }),
-    out,
-    exporter()
-  ]);
-  const received = collect(helper.getNode('out'), 2);
-  helper.getNode('m1').receive({ payload: { op: 'set', val: 7, labels: { queue: 'orders' } } });
-  helper.getNode('m1').receive({ payload: { op: 'dec', val: 2, Labels: { queue: 'orders' } } });
-  await received;
-  const { text } = await scrape();
-  assert.match(text, /it_queue\{queue="orders"\} 5/);
-});
-
 test('flow and global context values are supported', async () => {
   await helper.load(promNodes, [
     tab,
@@ -230,16 +216,34 @@ test('PRM-EXP-5: a second exporter is red and the first keeps the port', async (
   assert.equal((await scrape()).status, 200);
 });
 
-test('PRM-EXP-4: token from exporter credentials; no token and no flag means no port', async () => {
-  await helper.load(promNodes, [tab, exporter({ allowUnauthenticated: false })], { e1: { token: TOKEN } });
-  assert.equal((await scrape()).status, 401);
-  assert.equal((await scrape({ authorization: `Bearer ${TOKEN}` })).status, 200);
+test('PRM-EXP-4: the kit listener requires the metrics token; without it the exporter is red and no port opens', async () => {
+  await helper.load(promNodes, [tab, exporter()]);
+  assert.equal((await scrape({})).status, 401);
+  assert.equal((await scrape({ authorization: 'Bearer wrong-token-wrong-token-wrong-token' })).status, 401);
+  assert.equal((await scrape()).status, 200);
   await helper.unload();
 
-  await helper.load(promNodes, [tab, exporter({ allowUnauthenticated: false })]);
-  await sleep(300);
-  assert.equal(statuses.get('e1').fill, 'red');
-  await assert.rejects(fetch(URL));
+  delete process.env.REDKERN_PROM_METRICS_TOKEN;
+  try {
+    await helper.load(promNodes, [tab, exporter()]);
+    await sleep(300);
+    assert.equal(statuses.get('e1').fill, 'red');
+    assert.match(statuses.get('e1').text, /token required/);
+    await assert.rejects(fetch(URL));
+  } finally {
+    process.env.REDKERN_PROM_METRICS_TOKEN = TOKEN;
+  }
+});
+
+test('the metrics token can come from settings.js', async () => {
+  delete process.env.REDKERN_PROM_METRICS_TOKEN;
+  helper.settings({ redkernPromExporterMetricsToken: TOKEN });
+  try {
+    await helper.load(promNodes, [tab, exporter()]);
+    assert.equal((await scrape()).status, 200);
+  } finally {
+    process.env.REDKERN_PROM_METRICS_TOKEN = TOKEN;
+  }
 });
 
 test('PRM-REG-6: metrics of other redkern palettes are served from the same endpoint', async () => {
@@ -272,8 +276,8 @@ test('PRM-REG-2: includeGlobalRegistry adds the global registry of the palette p
   }
 });
 
-test('PRM-DEF-2: legacy host label on default metrics', async () => {
-  await helper.load(promNodes, [tab, exporter({ legacyHostLabel: true })]);
+test('PRM-DEF-2: optional host label on default metrics', async () => {
+  await helper.load(promNodes, [tab, exporter({ hostLabel: true })]);
   assert.match((await scrape()).text, /nodered_process_cpu_user_seconds_total\{host="[^"]+"\}/);
 });
 
@@ -380,7 +384,7 @@ test('duration histogram name conflicts and invalid duration buckets mark the co
   assert.equal(statuses.get('mB').fill, 'red');
 });
 
-test('exporter: admin mode without adminAuth, invalid port, token overriding allowUnauthenticated', async () => {
+test('exporter: admin mode without adminAuth; an invalid port disables the palette', async () => {
   await helper.load(promNodes, [tab, exporter({ mode: 'admin' })]);
   await sleep(300);
   assert.equal(statuses.get('e1').fill, 'red');
@@ -389,17 +393,15 @@ test('exporter: admin mode without adminAuth, invalid port, token overriding all
 
   process.env.REDKERN_PROM_INTERNAL_PORT = 'not-a-port';
   try {
-    await helper.load(promNodes, [tab, exporter()]);
+    await helper.load(promNodes, [tab, counterConfig(), metricNode(), out, exporter()]);
+    const received = collect(helper.getNode('out'), 1);
+    helper.getNode('m1').receive({ payload: { kind: 'a' } });
+    assert.equal((await received).length, 1);
     await sleep(300);
     assert.equal(statuses.get('e1').fill, 'red');
-    assert.match(statuses.get('e1').text, /invalid port/);
   } finally {
     process.env.REDKERN_PROM_INTERNAL_PORT = String(PORT);
   }
-  await helper.unload();
-
-  await helper.load(promNodes, [tab, exporter({ allowUnauthenticated: true })], { e1: { token: TOKEN } });
-  assert.equal((await scrape()).status, 401);
 });
 
 test('duplicate warnings from sources are logged once per key', async () => {

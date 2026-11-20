@@ -28,8 +28,8 @@ spec:
           annotations:
             summary: "Node-RED metrics scrape failing on {{ $labels.instance }}"
             description: >-
-              Prometheus cannot scrape the redkern-prom exporter (port 9550, /metrics). Check that the exporter
-              node is deployed and green, the token matches, and the pod annotations or ServiceMonitor point at 9550.
+              Prometheus cannot scrape the redkern-prom exporter (port 9550, /redkern/prom/metrics). Check that the exporter
+              node is deployed and green, the token matches, and the ServiceMonitor points at 9550.
         - alert: RedkernPromExporterMissing
           expr: absent(nodered_flows_deploy_total{job="node-red"})
           for: 15m

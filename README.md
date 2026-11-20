@@ -4,7 +4,7 @@ Prometheus metrics for Node-RED flows: counters, gauges, histograms and summarie
 a palette-private registry and a `/metrics` endpoint on a dedicated port. It also collects the metrics of the other
 redkern palettes (gateway, snowflake, redis, kafka, scheduler) into the same endpoint.
 
-Replaces `@yroshcha/node-red-contrib-nodered-metrics`.
+Successor of `@yroshcha/node-red-contrib-nodered-metrics` (no automatic migration).
 
 > **Status:** `1.0.0-rc.1`. Pre-releases are published as GitHub Release tarballs; npm gets 1.0.0 and later only.
 
@@ -68,21 +68,20 @@ yellow (PRM-CARD-1..3). An allowlist per label maps unknown values to `other` (P
 | Setting | Source | Default |
 | --- | --- | --- |
 | Port | `REDKERN_PROM_INTERNAL_PORT` or `redkernPromExporterInternalPort` in settings.js | 9550 |
-| Bind host | exporter field, `REDKERN_PROM_HOST` or `redkernPromExporterHost` | `0.0.0.0` |
-| Token | exporter credential, `REDKERN_PROM_METRICS_TOKEN` or `redkernPromExporterMetricsToken` | none |
+| Token | `REDKERN_PROM_METRICS_TOKEN` or `redkernPromExporterMetricsToken` | none (required for the dedicated port) |
 | Palette switch | `REDKERN_PROM_ENABLED` or `redkernPromExporterEnabled` | `true` |
 
-- **Dedicated port** (default, PRM-EXP-1): `GET http://<pod>:9550/metrics`. The public `httpNode` port is never used.
-- **Authentication** (PRM-EXP-4): `Authorization: Bearer <token>` (32-4096 printable characters, unique to metrics).
-  Without a token the exporter starts only with **Allow unauthenticated scrape**, meant for in-cluster scraping by pod IP
-  where Kubernetes isolates the network.
-- **Admin API** mode (PRM-EXP-2, PRM-EXP-3): `GET <httpAdminRoot>/redkern/prom/metrics` with permission
-  `redkern.prom.read`; requires `adminAuth`, answers 503 when no exporter is active. The body is the 0.0.4 text format
-  served as `text/plain` (see `docs/spec.md`, deviation В2).
+- **Dedicated port** (default, PRM-EXP-1): the `@redkern/node-red-kit` internal listener,
+  `GET http://<pod>:9550/redkern/prom/metrics`. The public `httpNode` port is never used.
+- **Authentication** (PRM-EXP-4): Prometheus sends `Authorization: Bearer <token>`. The token (32-4096 printable
+  characters, not reused by other route classes) comes only from the environment or settings.js. Without it the exporter
+  is red in this mode; an invalid token or port disables the palette (kit rule).
+- **Admin API** mode (PRM-EXP-2, PRM-EXP-3): the Node-RED port itself, `GET <httpAdminRoot>/redkern/prom/metrics`
+  with permission `redkern.prom.read`; requires `adminAuth`, answers 503 when no exporter is active. The body is the
+  0.0.4 text format served as `text/plain` (see `docs/spec.md`, deviation В2).
 - One exporter per instance; a second one is red and opens no port (PRM-EXP-5).
 - **Default metrics** (PRM-DEF-1..3): process, heap, GC, event loop with the `nodered_` prefix, plus
-  `nodered_flows_deploy_total`. The `host` label is off by default (Kubernetes SD already adds `pod`); turn it on only
-  for flows migrated from the old palette.
+  `nodered_flows_deploy_total`. The optional `host` label is off by default (Kubernetes SD already adds `pod`).
 - **Other palettes** (PRM-REG-6, PRM-REG-7): redkern palettes announce their metrics over `RED.events`; they appear in
   this `/metrics` and the palettes stop needing their own scrape ports. A duplicate metric name is served once (this
   palette first, then sources in announcement order) with a warning. Without this palette each one keeps serving its
@@ -105,13 +104,9 @@ env:
 ports:
   - name: metrics
     containerPort: 9550
-podAnnotations:
-  prometheus.io/scrape: "true"
-  prometheus.io/port: "9550"
-  prometheus.io/path: /metrics
 ```
 
-ServiceMonitor with a token:
+ServiceMonitor (the token is mandatory, so plain `prometheus.io/*` pod annotations are not enough):
 
 ```yaml
 apiVersion: monitoring.coreos.com/v1
@@ -123,7 +118,7 @@ spec:
     matchLabels: { app: node-red }
   endpoints:
     - port: metrics
-      path: /metrics
+      path: /redkern/prom/metrics
       authorization:
         credentials: { name: node-red-metrics, key: token }
 ```
@@ -136,25 +131,11 @@ The palette needs no preStop hook or probes of its own; keep the Node-RED ones.
 `observability/prometheus-rule.yaml` (alerts on dropped series and on a failing or missing scrape) (PRM-MET-8).
 Adjust the `job` selector to your scrape job.
 
-## Migration from @yroshcha/node-red-contrib-nodered-metrics
+## Relation to @yroshcha/node-red-contrib-nodered-metrics
 
-The palette publishes a `redkern-migration-descriptor` runtime plugin for `@redkern/node-red-migrate` (PRM-MIG-1):
-
-| Old type | New type | Notes |
-| --- | --- | --- |
-| `nodered-metric-config` | `redkern-prom-metric-config` | same name, labels and buckets; `maxSeriesPerMetric: 1000` |
-| `nodered-metric-config` with *Default metrics* | folded into the exporter | `defaultMetrics: true`, same prefix, `legacyHostLabel: true` |
-| `nodered-metric` | `redkern-prom-metric` | `legacyPayload: true` keeps `msg.payload = { op, val, labels }` |
-| `nodered-metrics-exporter` | `redkern-prom-exporter` | moves from `httpNode` `<path>` to port 9550 `/metrics` |
-
-Both palettes can run side by side: the new one has its own registry and port, so nothing is registered twice.
-
-1. Before migrating the first tab, make Prometheus scrape **both** endpoints: the old `httpNode` path and port 9550
-   (PRM-MIG-2). Remove the old endpoint from the scrape configuration only after the old palette is removed from the image.
-2. Migrate tab by tab. While both are live a metric is counted in two registries; for counters and histograms
-   `sum(rate(...))` across both endpoints stays correct (PRM-MIG-3).
-3. Gauges are ambiguous across two endpoints, so migrate every tab that writes a given gauge in **one** step.
-4. Once gateway's metrics show up on 9550, drop its own 9552 endpoint from the scrape configuration.
+There is no automatic migration. The node types have new names (`redkern-prom-metric-config`, `redkern-prom-metric`,
+`redkern-prom-exporter`) and the old `msg.payload = { op, val, labels }` format is not supported. Both palettes can be
+installed side by side: this one uses its own registry and port, so nothing is registered twice.
 
 ## Development
 

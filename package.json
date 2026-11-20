@@ -70,9 +70,6 @@
     "version": ">=4.1.0 <6.0.0",
     "nodes": {
       "redkern-prom": "nodes/prometheus.js"
-    },
-    "plugins": {
-      "redkern-prom-migration": "nodes/migration-plugin.js"
     }
   }
 }
