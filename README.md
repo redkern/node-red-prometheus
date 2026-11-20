@@ -137,6 +137,22 @@ There is no automatic migration. The node types have new names (`redkern-prom-me
 `redkern-prom-exporter`) and the old `msg.payload = { op, val, labels }` format is not supported. Both palettes can be
 installed side by side: this one uses its own registry and port, so nothing is registered twice.
 
+## Performance
+
+`npm run bench` runs the metric node inside a real Node-RED runtime against a bare pass-through node and renders
+`/metrics` for a large registry. On a 2-vCPU cloud runner (Node 22, Node-RED 5.0.10, 50 000 messages × 5 rounds):
+
+| scenario | msg/s | overhead per message |
+| --- | ---: | ---: |
+| bare pass-through node (baseline) | ~70 000 | - |
+| counter `inc`, 4 labels (step, status, process, `msg.kind`) | ~63 000 | ~1-3 µs |
+| histogram `observe` from `msg`, 2 labels | ~60 000 | ~1-3 µs |
+
+`/metrics` with 10 000 user series, default metrics and 3 other palettes × 200 families (~3 MiB of text) renders in
+~60-80 ms p50/p95; prom-client's own serialization is most of it. A value read from `flow`/`global` context goes
+through a promise, so its message is forwarded one microtask later; the benchmark shows no extra cost for it.
+CI runs the benchmark with generous gates (`BENCH_MAX_OVERHEAD_US`, `BENCH_MAX_RENDER_MS`) to catch regressions.
+
 ## Development
 
 ```sh
@@ -146,6 +162,7 @@ npm run test:integration    # real Node-RED runtime via node-red-node-test-helpe
 npm run test:coverage
 npm run check:editor && npm run check:pack && npm run verify:requirements
 npm run validate:node-red   # node-red-dev validate
+npm run bench               # performance, see above
 ```
 
 The specification with verification methods and recorded deviations is in `docs/spec.md`.

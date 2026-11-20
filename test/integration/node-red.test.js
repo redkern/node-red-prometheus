@@ -412,3 +412,36 @@ test('duplicate warnings from sources are logged once per key', async () => {
   events.emit('redkern:metrics:register', openMetrics);
   assert.equal((await scrape()).status, 200);
 });
+
+test('minimal node configs fall back to defaults; undeclared labels are ignored with a warning', async () => {
+  await helper.load(promNodes, [
+    tab,
+    { id: 'bare', type: 'redkern-prom-metric-config', metricType: 'counter' },
+    { id: 'cfg', type: 'redkern-prom-metric-config', metricType: 'counter', metricName: 'it_min_total', labelNames: 'step,status,kind', maxSeriesPerMetric: 'abc' },
+    { id: 'hist', type: 'redkern-prom-metric-config', metricType: 'histogram', metricName: 'it_min_seconds', labelNames: '' },
+    { id: 'mDefault', type: 'redkern-prom-metric', z: 'f1', metric: 'cfg', labels: [{ name: 'kind', value: 'k', valueType: 'jsonata' }, { name: 'extra', value: 'x' }], wires: [['out']] },
+    { id: 'mStepCfg', type: 'redkern-prom-metric', z: 'f1', name: 'named', metric: 'cfg', autoStep: false, step: 'manual', labels: [{ name: 'kind', value: 'k' }], wires: [['out']] },
+    { id: 'mObs', type: 'redkern-prom-metric', z: 'f1', metric: 'hist', operation: 'observe', duration: '0.5', wires: [['out']] },
+    { id: 'mBlankValue', type: 'redkern-prom-metric', z: 'f1', metric: 'cfg', value: '', labels: [{ name: 'kind', value: 'k' }], wires: [['out']] },
+    { id: 'mNoMetric', type: 'redkern-prom-metric', z: 'f1', wires: [['out']] },
+    { id: 'mBare', type: 'redkern-prom-metric', z: 'f1', metric: 'bare', labels: 'nope', wires: [['out']] },
+    out,
+    { id: 'e1', type: 'redkern-prom-exporter', z: 'f1' }
+  ]);
+  const received = collect(helper.getNode('out'), 8);
+  helper.getNode('mDefault').receive({});
+  helper.getNode('mDefault').receive({});
+  helper.getNode('mStepCfg').receive({});
+  helper.getNode('mObs').receive({});
+  helper.getNode('mBlankValue').receive({});
+  helper.getNode('mNoMetric').receive({});
+  helper.getNode('mNoMetric').receive({});
+  helper.getNode('mBare').receive({});
+  assert.equal((await received).length, 8);
+  const { text } = await scrape();
+  assert.match(text, /it_min_total\{step="mDefault",status="success",kind="k"\} 2/);
+  assert.match(text, /it_min_total\{step="mBlankValue",status="success",kind="k"\} 1/);
+  assert.match(text, /it_min_total\{step="manual",status="success",kind="k"\} 1/);
+  assert.match(text, /^it_min_seconds_count 1$/m);
+  assert.match(text, /^nodered_process_cpu_user_seconds_total /m);
+});

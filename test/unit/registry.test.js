@@ -133,6 +133,9 @@ test('normalizeDefinition rejects invalid definitions', () => {
     assert.equal(result.ok, false, code);
     assert.ok(result.errors.some((error) => error.code === code), `${code}: ${JSON.stringify(result.errors)}`);
   }
+  const empty = normalizeDefinition({});
+  assert.equal(empty.ok, false);
+  assert.ok(empty.errors.some((error) => error.code === 'INVALID_TYPE'));
   const ok = normalizeDefinition({ type: 'counter', name: 'x_total', labelNames: 'nope' });
   assert.ok(ok.ok);
   assert.deepEqual(ok.value.labelNames, []);

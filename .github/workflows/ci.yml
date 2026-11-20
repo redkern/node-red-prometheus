@@ -25,6 +25,12 @@ jobs:
       - run: npm install --no-save --package-lock=false "node-red@${{ matrix.node-red }}"
       - run: npm run lint
       - run: npm run test:coverage
+      - name: Benchmark (generous gates, catches regressions only)
+        run: npm run bench
+        env:
+          BENCH_MESSAGES: "20000"
+          BENCH_MAX_OVERHEAD_US: "25"
+          BENCH_MAX_RENDER_MS: "500"
       - run: npm run check:editor
       - run: npm run verify:requirements
       - run: npm run check:pack

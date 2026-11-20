@@ -48,13 +48,14 @@
   "scripts": {
     "test": "node --unhandled-rejections=strict --test test/unit/*.test.js",
     "test:integration": "node --unhandled-rejections=strict --test test/integration/*.test.js",
-    "test:coverage": "c8 --check-coverage --lines 100 --statements 100 --branches 85 --functions 90 --include='lib/**/*.js' --include='nodes/*.js' node --unhandled-rejections=strict --test test/unit/*.test.js test/integration/*.test.js",
+    "test:coverage": "c8 --check-coverage --lines 100 --statements 100 --branches 100 --functions 100 --include='lib/**/*.js' --include='nodes/*.js' node --unhandled-rejections=strict --test test/unit/*.test.js test/integration/*.test.js",
     "lint": "node scripts/check-syntax.js",
     "check:pack": "node scripts/check-pack.js",
     "check:release": "node scripts/check-release.js",
     "check:editor": "node scripts/check-editor.js",
     "verify:requirements": "node scripts/check-req-ids.js",
-    "validate:node-red": "node-red-dev validate -p ."
+    "validate:node-red": "node-red-dev validate -p .",
+    "bench": "node --unhandled-rejections=strict scripts/bench.js"
   },
   "dependencies": {
     "@redkern/node-red-kit": "^1.1.0",

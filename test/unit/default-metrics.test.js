@@ -27,3 +27,20 @@ test('PRM-DEF-1..3: prefix, optional host label and deploy counter', async () =>
   assert.match(text, /^nodered_flows_deploy_total 0$/m);
   clearCache();
 });
+
+test('hostName falls back to os.hostname without HOSTNAME', () => {
+  const saved = process.env.HOSTNAME;
+  delete process.env.HOSTNAME;
+  try {
+    assert.equal(hostName(), require('node:os').hostname());
+  } finally {
+    if (saved !== undefined) process.env.HOSTNAME = saved;
+  }
+  process.env.HOSTNAME = 'pod-1';
+  try {
+    assert.equal(hostName(), 'pod-1');
+  } finally {
+    if (saved === undefined) delete process.env.HOSTNAME;
+    else process.env.HOSTNAME = saved;
+  }
+});

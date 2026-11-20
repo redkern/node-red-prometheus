@@ -43,6 +43,8 @@ test('update changes limits without forgetting series and ignores invalid limits
   assert.equal(guard.limit, 1000);
   guard.update();
   assert.equal(guard.limit, 1000);
+  guard.update({ allowlist: null });
+  assert.deepEqual(guard.admit({ a: '1' }), { a: '1' });
 });
 
 test('empty allowlist entries are ignored and label values cannot collide through separators', () => {

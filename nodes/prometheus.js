@@ -2,6 +2,7 @@
 
 const { getPalette } = require('../lib/palette.js');
 const { normalizeDefinition } = require('../lib/registry.js');
+const { createWarnOnce, describeError } = require('../lib/warn-once.js');
 
 const TYPE_CONFIG = 'redkern-prom-metric-config';
 const TYPE_METRIC = 'redkern-prom-metric';
@@ -94,15 +95,9 @@ module.exports = function (RED) {
     const autoStep = config.autoStep !== false;
     const timerKey = String(config.timer || config.metric || '');
     const labelRows = Array.isArray(config.labels) ? config.labels.filter((row) => row && typeof row.name === 'string' && row.name.trim()) : [];
-    const warned = new Set();
     let drops = 0;
 
-    const warnOnce = (key, message) => {
-      if (warned.has(key)) return;
-      if (warned.size > 256) warned.clear();
-      warned.add(key);
-      k.log.warn(message, { key });
-    };
+    const warnOnce = createWarnOnce((message, meta) => k.log.warn(message, meta), 256);
 
     if (!rk.enabled) {
       // The kit already shows the disabled/invalid palette overlay.
@@ -127,13 +122,13 @@ module.exports = function (RED) {
       try {
         pending = write(msg);
       } catch (error) {
-        warnOnce(`WRITE_FAILED:${error?.message}`, `Metric write failed: ${error?.message || error}`);
+        warnOnce(`WRITE_FAILED:${describeError(error)}`, `Metric write failed: ${describeError(error)}`);
         forward();
         return;
       }
       if (pending && typeof pending.then === 'function') {
         pending.then(forward, (error) => {
-          warnOnce(`WRITE_FAILED:${error?.message}`, `Metric write failed: ${error?.message || error}`);
+          warnOnce(`WRITE_FAILED:${describeError(error)}`, `Metric write failed: ${describeError(error)}`);
           forward();
         });
       } else forward();
@@ -216,8 +211,8 @@ module.exports = function (RED) {
         }
         const final = Object.fromEntries(declared.map((name) => [name, labels[name]]));
         const result = handle.write(writeOp, final, value);
+        // supports() was checked above, so the only failure left is an invalid value.
         if (result === 'invalid') warnOnce(`INVALID_VALUE:${op}`, `Metric "${handle.name}" write skipped: value is not a valid number for ${op}`);
-        else if (result === 'unsupported') warnOnce(`UNSUPPORTED:${op}`, `Operation "${op}" is not supported by ${handle.type} "${handle.name}"`);
       };
       if (tasks.length === 0) return finish();
       return Promise.all(tasks).then(finish);
@@ -336,4 +331,4 @@ function evaluateProperty(RED, node, value, type, msg) {
   return RED.util.evaluateNodeProperty(value, valueType, node, msg);
 }
 
-module.exports.internals = { splitList, parseAllowlist, toLabelValue, timersOf };
+module.exports.internals = { splitList, parseLimit, parseAllowlist, toLabelValue, timersOf, evaluateProperty };

@@ -79,11 +79,13 @@ test('a failing, slow-rejecting or non-text source does not break the export', a
   receiver.start();
   events.emit(REGISTER, source('t', 'throws', '', { metrics: () => { throw new Error('boom'); } }));
   events.emit(REGISTER, source('n', 'number', '', { metrics: () => 42 }));
+  events.emit(REGISTER, source('u', 'undefinedThrow', '', { metrics: () => { throw undefined; } }));
   events.emit(REGISTER, source('ok', 'fine', '# TYPE fine gauge\nfine 1\n'));
   const text = await receiver.render([]);
   assert.match(text, /^fine 1$/m);
   assert.ok(warnings.some((w) => w.key === 'SOURCE_FAILED:t'));
   assert.ok(warnings.some((w) => w.key === 'SOURCE_NOT_TEXT:n'));
+  assert.ok(warnings.some((w) => w.key === 'SOURCE_FAILED:u' && w.message.includes('unknown error')));
 });
 
 test('splitFamilies groups histogram and summary samples with their family', () => {
@@ -104,4 +106,15 @@ test('isPrometheusText004 accepts parameters such as charset', () => {
   assert.ok(isPrometheusText004('Text/Plain; charset=utf-8; version=0.0.4'));
   assert.equal(isPrometheusText004('text/plain'), false);
   assert.equal(isPrometheusText004(undefined), false);
+});
+
+test('own texts: fast path keeps text as is, collisions between own texts fall back to splitting', async () => {
+  const { receiver, warnings } = setup();
+  const text = await receiver.render([
+    '# HELP a x\n# TYPE a gauge\na 1',
+    '',
+    '# HELP a x\n# TYPE a gauge\na 2\n# HELP b x\n# TYPE b gauge\nb 3\n'
+  ]);
+  assert.equal(text, '# HELP a x\n# TYPE a gauge\na 1\n# HELP b x\n# TYPE b gauge\nb 3\n');
+  assert.ok(warnings.some((w) => w.key === 'DUPLICATE:prometheus palette:a'));
 });
