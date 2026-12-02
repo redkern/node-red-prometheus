@@ -12,10 +12,10 @@ Stable versions publish only from `.github/workflows/release.yml`; never run `np
 the first release.
 
 The initial `0.1.0` bootstrap release uses the `bootstrap` dist-tag solely to register the package so npm Trusted
-Publishing can be configured. npm may also create `latest` on a package's first publish. To remove that default tag
-without a long-lived token, configure the GitHub Actions trusted publisher with **Allow npm dist-tag**, then dispatch
-`release.yml` with `tag=v0.1.0` and `remove_bootstrap_latest` checked. The cleanup uses OIDC and verifies that
-`bootstrap` still points to `0.1.0`. Installers must opt into `bootstrap`; it is not the production 1.0.0 release.
+Publishing can be configured. npm also creates `latest` on a package's first publish, even when publishing with
+`--tag bootstrap`; attempts to remove `latest` currently fail with `400 Dist-tag request rejected`. Keep the tag as-is
+until the first stable release publishes with `--tag latest`, which advances it to that stable version. Until then,
+installers must explicitly opt into `bootstrap`; `0.1.0` is not the production release.
 
 Before preparing the first stable release, deploy the latest RC to a production-like environment with a copy of the
 production flows and scrape configuration. Verify the existing `Nodered | Runtime overview` dashboard queries without
