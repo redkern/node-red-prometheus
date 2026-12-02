@@ -6,7 +6,8 @@ redkern palettes (gateway, snowflake, redis, kafka, scheduler) into the same end
 
 Successor of `@yroshcha/node-red-contrib-nodered-metrics` (no automatic migration).
 
-> **Status:** `1.0.0-rc.1`. Pre-releases are published as GitHub Release tarballs; npm gets 1.0.0 and later only.
+> **Status:** `0.1.0` bootstrap release under the `bootstrap` npm dist-tag; it is not `latest` or the production
+> `1.0.0` release. Pre-releases remain GitHub Release tarballs.
 
 ## Requirements
 
@@ -18,7 +19,7 @@ Successor of `@yroshcha/node-red-contrib-nodered-metrics` (no automatic migratio
 
 ```sh
 cd ~/.node-red
-npm install @redkern/node-red-prometheus
+npm install @redkern/node-red-prometheus@bootstrap
 ```
 
 Pre-release from a GitHub Release tarball:

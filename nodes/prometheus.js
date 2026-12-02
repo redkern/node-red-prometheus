@@ -23,6 +23,7 @@ module.exports = function (RED) {
     RED.nodes.createNode(this, config);
     const node = this;
     const k = rk.bind(node);
+    k.onClose(palette.acquire());
     node.metricName = String(config.metricName || '').trim();
     node.metricType = config.metricType;
     node.handle = undefined;
@@ -90,6 +91,7 @@ module.exports = function (RED) {
     RED.nodes.createNode(this, config);
     const node = this;
     const k = rk.bind(node);
+    k.onClose(palette.acquire());
     const metricConfig = RED.nodes.getNode(config.metric);
     const operation = OPERATIONS.includes(config.operation) ? config.operation : 'inc';
     const autoStep = config.autoStep !== false;
@@ -227,6 +229,7 @@ module.exports = function (RED) {
     RED.nodes.createNode(this, config);
     const node = this;
     const k = rk.bind(node);
+    k.onClose(palette.acquire());
     const mode = config.mode === 'admin' ? 'admin' : 'internal';
     const prefix = config.prefix === undefined ? 'nodered_' : String(config.prefix);
     const options = {

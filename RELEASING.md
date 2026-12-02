@@ -11,23 +11,46 @@ Dev images install it from the release tarball URL.
 Stable versions publish only from `.github/workflows/release.yml`; never run `npm publish` from a workstation after
 the first release.
 
-1. Set the stable version in `package.json` and `package-lock.json` and add a dated `## X.Y.Z - YYYY-MM-DD` entry to
+The initial `0.1.0` bootstrap release is published under the `bootstrap` dist-tag, not `latest`, solely to register
+the package so npm Trusted Publishing can be configured. Installers must opt into it explicitly; it is not the
+production 1.0.0 release.
+
+Before preparing the first stable release, deploy the latest RC to a production-like environment with a copy of the
+production flows and scrape configuration. Verify the existing `Nodered | Runtime overview` dashboard queries without
+changes (enable `hostLabel` for this check), bearer-token scraping, redeploy counter retention, cardinality drops, and
+the `RedkernPromExporterDown` alert when the exporter is removed. Do not promote to stable until these checks pass.
+
+1. After bootstrap verification and Trusted Publisher setup, set the stable version in `package.json` and
+   `package-lock.json` and add a dated `## X.Y.Z - YYYY-MM-DD` entry to
    `CHANGELOG.md`.
 2. Push the reviewed commit and wait for CI on the Node.js 22/24 × Node-RED 4.1/5 matrix.
 3. Push the matching `vX.Y.Z` tag. The workflow repeats the matrix, `check:release`, `check:editor`,
    `verify:requirements`, `check:pack`, `npm audit` and `node-red-dev validate`, then publishes with provenance.
-4. Verify the npm version, tarball and provenance (`npm audit signatures @redkern/node-red-prometheus`).
+4. Verify the published version and its link back to this GitHub release:
+   - `npm view @redkern/node-red-prometheus@X.Y.Z version repository.url dist.tarball dist.integrity` must show the expected version and `git+https://github.com/redkern/node-red-prometheus.git`.
+   - In a clean temporary directory, install that exact version and run `npm audit signatures`:
+     ```sh
+     verify_dir="$(mktemp -d)"
+     npm install --prefix "$verify_dir" --ignore-scripts --no-audit --no-fund @redkern/node-red-prometheus@X.Y.Z
+     npm --prefix "$verify_dir" audit signatures
+     ```
+     The audit must report a verified provenance attestation.
+   - On the npm package page, confirm the provenance points to `redkern/node-red-prometheus`, `.github/workflows/release.yml`, and the commit for tag `vX.Y.Z`.
 5. Submit the package at <https://flows.nodered.org/add/node> and check the Flow Library listing (PRM-NR-1).
 
 ## First publication (bootstrap)
 
 npm accepts a trusted publisher only for an existing package, so 1.0.0 follows the kit standard bootstrap procedure
-(section 8, rule 8): publish once from the release workflow with a short-lived granular token stored in the protected
-`npm` environment, then immediately:
+(section 8, rule 8): 0.1.0 is published once from the release workflow with a short-lived granular token stored as a secret in
+the `npm` GitHub environment, then immediately:
 
 - add the GitHub Actions trusted publisher (owner `redkern`, repository `node-red-prometheus`, workflow `release.yml`,
-  environment `npm`);
+  environment `npm`, with direct `npm publish` allowed);
 - delete the token from GitHub and revoke it on npm;
 - grant the `redkern:developers` team read-write on the package (`npm access grant read-write redkern:developers @redkern/node-red-prometheus`).
 
-Protect the `npm` environment with required reviewers and protect `v*` tags.
+Do not add required reviewers to the `npm` environment. Protect `v*` tags instead.
+
+The bootstrap release verifies that GitHub Actions publishes the expected package with provenance, but it does not
+exercise tokenless OIDC publishing. Confirm OIDC on the next stable release after the bootstrap secret has been
+removed.

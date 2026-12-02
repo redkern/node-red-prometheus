@@ -41,8 +41,8 @@
 - Дефолтний префікс default metrics `nodered_`.
 - Автоматична duration-метрика counter: `<name без _total>_duration_seconds`.
 
-Міграція: **не входить** (рішення 2026-11-20). Вимоги PRM-MIG-1..3 і legacy-формат `msg.payload` (PRM-MET-5) зняті,
-дескриптор migrate не постачається (розділ 13, В5).
+Міграція: **не входить** (рішення 2026-11-20). Вимоги PRM-MIG-1..3 і legacy-формат `msg.payload` (PRM-MET-5) зняті
+(розділ 13, В5).
 
 ## 4. Реєстр
 
@@ -116,7 +116,7 @@
 ## 8. Default metrics
 
 - PRM-DEF-1. Увімкнення на експортері, префікс дефолт `nodered_`.
-- PRM-DEF-2. Лейбл `host` опціональний, вимкнений. Для migrate вмикається, щоб не ламати існуючі запити.
+- PRM-DEF-2. Лейбл `host` опціональний, вимкнений. Вмикається вручну, щоб не ламати існуючі запити.
 - PRM-DEF-3. Event loop lag, GC і heap входять у default metrics; додатково лічильник деплоїв Node-RED
   `nodered_flows_deploy_total`.
 
@@ -160,7 +160,8 @@
 | 1.0.0-rc.1 | перевірка на продових дашбордах |
 | 1.0.0 | перший продакшн-реліз |
 
-У npm публікується лише 1.0.0 і вище; pre-release виходять як GitHub Release з tarball (стандарт kit, розділ 8).
+Pre-release виходять як GitHub Release з tarball. Виняток із правила kit про публікацію лише 1.0.0 і вище:
+одноразова 0.1.0 bootstrap-версія під dist-tag `bootstrap`, не `latest`; production-реліз залишається 1.0.0.
 
 ## 12. Відкриті питання
 
@@ -195,7 +196,7 @@
 (`readSettings`), а не з вкладеного об'єкта `redkern.prom`. Фактичні імена: `redkernPromExporterInternalPort`,
 `redkernPromExporterMetricsToken`, `redkernPromExporterEnabled`.
 
-**В5. Міграції немає.** Рішення 2026-11-20: дескриптор migrate, legacy-формат `msg.payload` і перехідний період не
+**В5. Міграції немає.** Рішення 2026-11-20: legacy-формат `msg.payload` і перехідний період не
 постачаються (знято PRM-MIG-1..3, PRM-MET-5, критерій 6). Лейбл `host` у default metrics лишається як опція
 `hostLabel` (PRM-DEF-2, вимкнений).
 

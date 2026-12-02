@@ -1,9 +1,14 @@
 # Changelog
 
+## 0.1.0 - 2026-12-02
+
+Initial npm bootstrap publication from the 1.0.0 release candidate. Published under the `bootstrap` dist-tag, not
+`latest`, to register the package for Trusted Publishing setup. This is not the production 1.0.0 release.
+
 ## 1.0.0-rc.1 - 2026-11-20
 
 First pre-release covering the full 1.0.0 scope of `docs/spec.md` (alpha.1 through rc.1). Distributed as a GitHub
-Release tarball; npm publication starts at 1.0.0.
+Release tarball; the later 0.1.0 npm bootstrap is not the production 1.0.0 release.
 
 - Palette-private prom-client registry with ensure-semantics, reference counting across deploys and contract
   conflict detection (PRM-REG-1..5).

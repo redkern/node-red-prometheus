@@ -45,8 +45,31 @@ test('palette warnOnce is bounded', () => {
 test('without an exporter /metrics contains the palette registry and flow starts sweep orphans', async () => {
   const RED = fakeRED();
   const palette = getPalette(RED);
-  assert.match(await palette.render(), /redkern_prom_dropped_series_total/);
-  RED.events.emit('flows:started');
+  const release = palette.acquire();
+  try {
+    assert.match(await palette.render(), /redkern_prom_dropped_series_total/);
+    RED.events.emit('flows:started');
+  } finally {
+    release();
+  }
+});
+
+test('runtime listeners are released after the last palette node closes', () => {
+  const RED = fakeRED();
+  const palette = getPalette(RED);
+  const releaseA = palette.acquire();
+  const releaseB = palette.acquire();
+  for (const event of ['flows:started', 'redkern:metrics:register', 'redkern:metrics:unregister']) {
+    assert.equal(RED.events.listenerCount(event), 1);
+  }
+
+  releaseA();
+  assert.equal(RED.events.listenerCount('flows:started'), 1);
+  releaseB();
+  releaseB();
+  for (const event of ['flows:started', 'redkern:metrics:register', 'redkern:metrics:unregister']) {
+    assert.equal(RED.events.listenerCount(event), 0);
+  }
 });
 
 test('the metrics token can be read from settings.js', () => {
