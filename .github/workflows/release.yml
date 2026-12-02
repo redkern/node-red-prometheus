@@ -9,6 +9,11 @@ on:
         description: Existing stable version tag to verify and publish
         required: true
         type: string
+      remove_bootstrap_latest:
+        description: Remove npm's default latest tag from the 0.1.0 bootstrap release
+        required: true
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -19,6 +24,7 @@ concurrency:
 
 jobs:
   verify:
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.remove_bootstrap_latest != true }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -46,6 +52,7 @@ jobs:
       - run: npm run validate:node-red
 
   publish:
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.remove_bootstrap_latest != true }}
     needs: verify
     runs-on: ubuntu-latest
     environment: npm
@@ -80,3 +87,34 @@ jobs:
           else
             env -u NODE_AUTH_TOKEN npm publish "${publish_args[@]}"
           fi
+      - name: Remove npm's default latest tag from bootstrap
+        if: inputs.tag == 'v0.1.0' || github.ref_name == 'v0.1.0'
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_BOOTSTRAP_TOKEN }}
+        run: bash .github/scripts/remove-bootstrap-latest.sh
+
+  cleanup-bootstrap-latest:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.remove_bootstrap_latest == true }}
+    runs-on: ubuntu-latest
+    environment: npm
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22.23.3
+          registry-url: https://registry.npmjs.org
+      - run: npm install --global npm@12.2.0
+      - name: Validate cleanup target
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          if [ "$RELEASE_TAG" != "v0.1.0" ]; then
+            echo "Bootstrap dist-tag cleanup is restricted to v0.1.0." >&2
+            exit 1
+          fi
+      - name: Remove npm's default latest tag from bootstrap
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_BOOTSTRAP_TOKEN }}
+        run: bash .github/scripts/remove-bootstrap-latest.sh

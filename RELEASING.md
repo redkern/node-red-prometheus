@@ -11,9 +11,11 @@ Dev images install it from the release tarball URL.
 Stable versions publish only from `.github/workflows/release.yml`; never run `npm publish` from a workstation after
 the first release.
 
-The initial `0.1.0` bootstrap release is published under the `bootstrap` dist-tag, not `latest`, solely to register
-the package so npm Trusted Publishing can be configured. Installers must opt into it explicitly; it is not the
-production 1.0.0 release.
+The initial `0.1.0` bootstrap release uses the `bootstrap` dist-tag solely to register the package so npm Trusted
+Publishing can be configured. npm may also create `latest` on a package's first publish, so the release workflow
+removes that default tag and verifies that `bootstrap` remains. If a bootstrap publish predates this cleanup step,
+dispatch `release.yml` with `tag=v0.1.0` and `remove_bootstrap_latest` checked. Installers must opt into `bootstrap`;
+it is not the production 1.0.0 release.
 
 Before preparing the first stable release, deploy the latest RC to a production-like environment with a copy of the
 production flows and scrape configuration. Verify the existing `Nodered | Runtime overview` dashboard queries without
