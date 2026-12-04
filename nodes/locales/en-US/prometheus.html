@@ -1,7 +1,7 @@
 <script type="text/html" data-help-name="redkern-prom-metric-config">
     <p>Defines one Prometheus metric: counter, gauge, histogram or summary, with its labels and cardinality limit.</p>
     <h3>Details</h3>
-    <p>Metrics live in the palette's own registry, not in the prom-client global registry, so other palettes cannot clash with them.</p>
+    <p>Metrics live in the palette's own registry, not in the client global registry, so other palettes cannot clash with them.</p>
     <p>Several config nodes with the same <b>Prometheus name</b> share one metric when their type, labels and buckets match.
        A config node with the same name but a different contract shows a red status on the metric nodes that use it.</p>
     <p>A redeploy without changes keeps the metric's series and counters. Changing the type, labels, buckets or percentiles
@@ -67,7 +67,7 @@
     <p><b>Collect default metrics</b> adds process, heap, GC and event-loop metrics with the <code>nodered_</code> prefix and
        <code>nodered_flows_deploy_total</code>. <b>Add host label</b> duplicates the <code>pod</code> label from Kubernetes
        service discovery and is off by default.</p>
-    <p><b>Include prom-client global registry</b> adds the global registry of this palette's own prom-client copy.</p>
+    <p><b>Include Prometheus client global registry</b> adds the global registry of this palette's own client copy.</p>
     <h3>References</h3>
     <ul>
         <li><a href="https://github.com/redkern/node-red-prometheus#deployment">Scrape configuration and Helm values</a></li>

@@ -14,8 +14,8 @@ the first release.
 The initial `0.1.0` bootstrap release uses the `bootstrap` dist-tag solely to register the package so npm Trusted
 Publishing can be configured. npm also creates `latest` on a package's first publish, even when publishing with
 `--tag bootstrap`; attempts to remove `latest` currently fail with `400 Dist-tag request rejected`. Keep the tag as-is
-until the first stable release publishes with `--tag latest`, which advances it to that stable version. Until then,
-installers must explicitly opt into `bootstrap`; `0.1.0` is not the production release.
+for the bootstrap release; the stable release publishes with `--tag latest` and advances it to 1.0.0. The bootstrap
+version remains available as `@bootstrap`.
 
 Before preparing the first stable release, deploy the latest RC to a production-like environment with a copy of the
 production flows and scrape configuration. Verify the existing `Nodered | Runtime overview` dashboard queries without
@@ -40,19 +40,13 @@ the `RedkernPromExporterDown` alert when the exporter is removed. Do not promote
    - On the npm package page, confirm the provenance points to `redkern/node-red-prometheus`, `.github/workflows/release.yml`, and the commit for tag `vX.Y.Z`.
 5. Submit the package at <https://flows.nodered.org/add/node> and check the Flow Library listing (PRM-NR-1).
 
-## First publication (bootstrap)
+## Bootstrap and Trusted Publishing
 
-npm accepts a trusted publisher only for an existing package, so 1.0.0 follows the kit standard bootstrap procedure
-(section 8, rule 8): 0.1.0 is published once from the release workflow with a short-lived granular token stored as a secret in
-the `npm` GitHub environment, then immediately:
+The already-published `0.1.0` bootstrap used `NPM_BOOTSTRAP_TOKEN`. Before stable publication, configure npm Trusted
+Publishing for GitHub Actions (owner `redkern`, repository `node-red-prometheus`, workflow `release.yml`, environment
+`npm`) with direct `npm publish` allowed. The stable workflow intentionally does not read the bootstrap secret and
+publishes only via OIDC; it must fail rather than fall back to a token. After OIDC publication is verified, remove
+the GitHub secret and revoke the old npm token.
 
-- add the GitHub Actions trusted publisher (owner `redkern`, repository `node-red-prometheus`, workflow `release.yml`,
-  environment `npm`, with direct `npm publish` allowed);
-- delete the token from GitHub and revoke it on npm;
-- grant the `redkern:developers` team read-write on the package (`npm access grant read-write redkern:developers @redkern/node-red-prometheus`).
-
-Do not add required reviewers to the `npm` environment. Protect `v*` tags instead.
-
-The bootstrap release verifies that GitHub Actions publishes the expected package with provenance, but it does not
-exercise tokenless OIDC publishing. Confirm OIDC on the next stable release after the bootstrap secret has been
-removed.
+Do not add required reviewers to the `npm` environment. Protect `v*` tags. Grant the `redkern:developers` team
+read-write on the package (`npm access grant read-write redkern:developers @redkern/node-red-prometheus`).

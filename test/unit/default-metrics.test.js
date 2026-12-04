@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const promClient = require('prom-client');
+const promClient = require('@prometheus-io/client');
 const { defaultMetricsRegistry, hostName, clearCache } = require('../../lib/default-metrics.js');
 
 test('PRM-DEF-1..3: prefix, optional host label and deploy counter', async () => {

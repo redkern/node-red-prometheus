@@ -264,8 +264,8 @@ test('PRM-REG-6: metrics of other redkern palettes are served from the same endp
   assert.ok(events instanceof EventEmitter || typeof events.emit === 'function');
 });
 
-test('PRM-REG-2: includeGlobalRegistry adds the global registry of the palette prom-client copy', async () => {
-  const promClient = require('prom-client');
+test('PRM-REG-2: includeGlobalRegistry adds the global registry of the palette client copy', async () => {
+  const promClient = require('@prometheus-io/client');
   const global = new promClient.Gauge({ name: 'it_global_gauge', help: 'g' });
   global.set(3);
   try {

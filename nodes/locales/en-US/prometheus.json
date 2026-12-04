@@ -44,7 +44,7 @@
       "timer": "Timer key",
       "labels": "Extra labels",
       "mode": "Serve on",
-      "includeGlobalRegistry": "Include prom-client global registry",
+      "includeGlobalRegistry": "Include Prometheus client global registry",
       "defaultMetrics": "Collect default metrics",
       "prefix": "Prefix",
       "hostLabel": "Add host label"

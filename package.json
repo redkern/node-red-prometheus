@@ -1,6 +1,6 @@
 {
   "name": "@redkern/node-red-prometheus",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "Prometheus metrics palette for Node-RED: counters, gauges, histograms and summaries with cardinality limits, a private registry and a dedicated exporter port",
   "keywords": [
     "node-red",
@@ -33,7 +33,7 @@
     "./package.json": "./package.json"
   },
   "engines": {
-    "node": ">=22"
+    "node": "^22 || ^24 || >=26"
   },
   "files": [
     "lib/",
@@ -58,8 +58,8 @@
     "bench": "node --unhandled-rejections=strict scripts/bench.js"
   },
   "dependencies": {
-    "@redkern/node-red-kit": "^1.1.0",
-    "prom-client": "^15.1.3"
+    "@prometheus-io/client": "0.16.1",
+    "@redkern/node-red-kit": "^1.1.0"
   },
   "devDependencies": {
     "c8": "12.0.0",

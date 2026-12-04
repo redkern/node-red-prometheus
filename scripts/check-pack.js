@@ -33,7 +33,7 @@ for (const file of files) {
   for (const node of JSON.parse(fs.readFileSync(path.join(root, file), 'utf8'))) examples.add(node.type);
 }
 for (const type of types) assert(examples.has(type), `examples do not use ${type}`);
-assert.equal(pkg.engines.node, '>=22');
+assert.equal(pkg.engines.node, '^22 || ^24 || >=26');
 assert.equal(pkg['node-red'].version, '>=4.1.0 <6.0.0');
 assert(!pkg.dependencies?.['node-red'] && !pkg.peerDependencies?.['node-red'], 'node-red must stay a dev dependency');
 for (const [name, range] of Object.entries(pkg.dependencies)) assert(!/^(?:git|https?|file):/.test(range), `${name} must come from npm`);

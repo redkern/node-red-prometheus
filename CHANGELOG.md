@@ -1,9 +1,16 @@
 # Changelog
 
+## 1.0.0 - 2026-12-04
+
+First stable release of the Prometheus palette: palette-private metrics registry, cardinality controls, authenticated
+exporter, Node-RED runtime metrics, and the dashboard and alert rules described in the 1.0.0 specification. Uses the
+maintained `@prometheus-io/client` package instead of deprecated `prom-client`.
+
 ## 0.1.0 - 2026-12-02
 
-Initial npm bootstrap publication from the 1.0.0 release candidate. Published under the `bootstrap` dist-tag, not
-`latest`, to register the package for Trusted Publishing setup. This is not the production 1.0.0 release.
+Initial npm bootstrap publication from the 1.0.0 release candidate. Published with the `bootstrap` dist-tag to
+register the package for Trusted Publishing setup; npm also assigned `latest` to 0.1.0. This is not the production
+1.0.0 release.
 
 ## 1.0.0-rc.1 - 2026-11-20
 

@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const promClient = require('prom-client');
+const promClient = require('@prometheus-io/client');
 const { createMetricRegistry, normalizeDefinition, numberList } = require('../../lib/registry.js');
 
 function setup() {
@@ -17,7 +17,7 @@ function def(overrides) {
   return parsed.value;
 }
 
-test('PRM-REG-1: metrics live in a private registry, not the prom-client global one', async () => {
+test('PRM-REG-1: metrics live in a private registry, not the client global one', async () => {
   const { registry } = setup();
   const { handle } = registry.ensure('n1', def({ name: 'private_only_total' }));
   handle.write('inc', { a: '1' }, 1);

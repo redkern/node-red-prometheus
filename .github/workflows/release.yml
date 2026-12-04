@@ -66,16 +66,6 @@ jobs:
           RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
       - name: Publish to npm
         env:
-          NPM_BOOTSTRAP_TOKEN: ${{ secrets.NPM_BOOTSTRAP_TOKEN }}
           RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
         run: |
-          if [ "$RELEASE_TAG" = "v0.1.0" ]; then
-            publish_args=(--access public --provenance --tag bootstrap)
-          else
-            publish_args=(--access public --provenance --tag latest)
-          fi
-          if [ -n "$NPM_BOOTSTRAP_TOKEN" ]; then
-            NODE_AUTH_TOKEN="$NPM_BOOTSTRAP_TOKEN" npm publish "${publish_args[@]}"
-          else
-            env -u NODE_AUTH_TOKEN npm publish "${publish_args[@]}"
-          fi
+          env -u NODE_AUTH_TOKEN npm publish --access public --provenance --tag latest

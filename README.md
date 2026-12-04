@@ -6,12 +6,11 @@ redkern palettes (gateway, snowflake, redis, kafka, scheduler) into the same end
 
 Successor of `@yroshcha/node-red-contrib-nodered-metrics` (no automatic migration).
 
-> **Status:** `0.1.0` bootstrap release under the `bootstrap` npm dist-tag; it is not `latest` or the production
-> `1.0.0` release. Pre-releases remain GitHub Release tarballs.
+Pre-releases remain GitHub Release tarballs.
 
 ## Requirements
 
-- Node.js 22 or newer
+- Node.js 22, 24 or 26+
 - Node-RED 4.1 or 5.x
 - Prometheus 2.x or 3.x
 
@@ -19,7 +18,7 @@ Successor of `@yroshcha/node-red-contrib-nodered-metrics` (no automatic migratio
 
 ```sh
 cd ~/.node-red
-npm install @redkern/node-red-prometheus@bootstrap
+npm install @redkern/node-red-prometheus
 ```
 
 Pre-release from a GitHub Release tarball:
@@ -58,7 +57,7 @@ yellow (PRM-CARD-1..3). An allowlist per label maps unknown values to `other` (P
 
 ### Registry semantics
 
-- Metrics live in the palette's own `prom-client` registry; the global registry is untouched (PRM-REG-1).
+- Metrics live in the palette's own `@prometheus-io/client` registry; the global registry is untouched (PRM-REG-1).
 - Config nodes with the same name and the same type, labels and buckets share one metric. Same name with a different
   contract: the second config node's metric nodes are red (PRM-REG-5).
 - Redeploying without changes keeps all series and counters (PRM-REG-3). Changing type, labels or buckets recreates the
@@ -87,7 +86,7 @@ yellow (PRM-CARD-1..3). An allowlist per label maps unknown values to `other` (P
   this `/metrics` and the palettes stop needing their own scrape ports. A duplicate metric name is served once (this
   palette first, then sources in announcement order) with a warning. Without this palette each one keeps serving its
   own port, with the same metric names.
-- `includeGlobalRegistry` adds the global registry of this palette's own prom-client copy (PRM-REG-2).
+- `includeGlobalRegistry` adds the global registry of this palette's own client copy (PRM-REG-2).
 
 ## Deployment
 
@@ -150,7 +149,7 @@ installed side by side: this one uses its own registry and port, so nothing is r
 | histogram `observe` from `msg`, 2 labels | ~60 000 | ~1-3 µs |
 
 `/metrics` with 10 000 user series, default metrics and 3 other palettes × 200 families (~3 MiB of text) renders in
-~60-80 ms p50/p95; prom-client's own serialization is most of it. A value read from `flow`/`global` context goes
+~60-80 ms p50/p95; the client's own serialization is most of it. A value read from `flow`/`global` context goes
 through a promise, so its message is forwarded one microtask later; the benchmark shows no extra cost for it.
 CI runs the benchmark with generous gates (`BENCH_MAX_OVERHEAD_US`, `BENCH_MAX_RENDER_MS`) to catch regressions.
 
