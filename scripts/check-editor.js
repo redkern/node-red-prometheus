@@ -22,6 +22,9 @@ for (const type of types) {
   assert.match(html, new RegExp(`data-template-name="${type}"`), `${type} has no edit template`);
   assert.match(help, new RegExp(`data-help-name="${type}"`), `${type} has no help`);
 }
+for (const type of ['redkern-prom-metric', 'redkern-prom-exporter']) {
+  assert.match(script, new RegExp(`registerType\\("${type}", \\{\\s*category: [^,]+,\\s*color: "#FDD0A2"`), `${type}: catalog color must be inline`);
+}
 
 const lookup = (key) => key.split('.').reduce((node, part) => (node && typeof node === 'object' ? node[part] : undefined), catalog);
 const keys = new Set();

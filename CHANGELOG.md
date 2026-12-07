@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.1 - 2026-12-07
+
+- Make palette colors visible in the Node-RED Flow Library.
+
 ## 1.0.0 - 2026-12-04
 
 First stable release of the Prometheus palette: palette-private metrics registry, cardinality controls, authenticated

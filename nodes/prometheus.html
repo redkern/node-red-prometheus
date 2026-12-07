@@ -4,7 +4,6 @@
 
     // PRM-UI-1: kit editor standard (orange, semicircle gauge icons, labels from the message catalog). PRM-NR-1.
     var CATEGORY = "redkern prom";
-    var COLOR = "#FDD0A2";
     var NS = "redkern-prom.";
     var VALUE_TYPES = ["num", "str", "msg", "flow", "global", "env"];
     var METRIC_NAME = /^[a-zA-Z_:][a-zA-Z0-9_:]*$/;
@@ -114,7 +113,7 @@
 
     RED.nodes.registerType("redkern-prom-metric", {
         category: CATEGORY,
-        color: COLOR,
+        color: "#FDD0A2",
         icon: "redkern-prom-metric.svg",
         inputs: 1,
         outputs: 1,
@@ -217,7 +216,7 @@
 
     RED.nodes.registerType("redkern-prom-exporter", {
         category: CATEGORY,
-        color: COLOR,
+        color: "#FDD0A2",
         icon: "redkern-prom-exporter.svg",
         inputs: 0,
         outputs: 0,
