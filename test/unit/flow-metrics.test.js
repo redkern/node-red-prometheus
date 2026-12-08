@@ -190,6 +190,12 @@ test('PRM-FLW-14, PRM-FLW-26, PRM-FLW-27: deploys preserve tracked IDs and remov
   rt.events.emit('flows:started', { config: tabs('Before', true) });
   const flow = { id: 'tab-1', isGlobalFlow: false, parent: { isGlobalFlow: true } };
   const node = { id: 'node-1', type: 'inject', z: 'tab-1', _flow: flow };
+  rt.hooks.get('onComplete.redkern-prom-flows')({ node: { node } });
+  rt.hooks.get('onComplete.redkern-prom-flows')({ node: { node } });
+  for (const handler of rt.handlers) {
+    handler.emit('log', { level: 20, z: 'tab-2', id: 'node-2', type: 'inject' });
+    handler.emit('log', { level: 20, z: 'tab-2', id: 'node-2', type: 'inject' });
+  }
   rt.hooks.get('onReceive.redkern-prom-flows')({ destination: { node } });
   rt.hooks.get('onComplete.redkern-prom-flows')({ node: { node } });
   const secondNode = { id: 'node-2', type: 'inject', z: 'tab-2', _flow: { id: 'tab-2', isGlobalFlow: false, parent: { isGlobalFlow: true } } };
@@ -201,8 +207,9 @@ test('PRM-FLW-14, PRM-FLW-26, PRM-FLW-27: deploys preserve tracked IDs and remov
   ] } });
   let text = await metrics.metrics();
   assert.match(text, /nodered_flow_messages_received_total\{flow_id="tab-1"\} 1/);
-  assert.match(text, /nodered_flow_messages_completed_total\{flow_id="tab-1"\} 1/);
+  assert.match(text, /nodered_flow_messages_completed_total\{flow_id="tab-1"\} 3/);
   assert.match(text, /nodered_flow_messages_received_total\{flow_id="tab-2"\} 1/);
+  assert.match(text, /nodered_flow_errors_total\{flow_id="tab-2"\} 2/);
   assert.match(text, /flow_name="Renamed"/);
 
   rt.events.emit('flows:started', { config: tabs('Renamed') });
@@ -347,11 +354,13 @@ test('PRM-FLW-24: one hundred consecutive hook exceptions disable hooks without 
   });
   const callback = rt.hooks.get('onSend.redkern-prom-flows');
   const invalidEvents = new Proxy([], { get() { throw new Error('injected hook failure'); } });
+  callback(invalidEvents);
+  callback([]);
   for (let count = 0; count < 100; count += 1) callback(invalidEvents);
   assert.equal(metrics.hooksActive(), false);
   assert.equal(rt.hooks.size, 0);
   const text = await metrics.metrics();
-  assert.match(text, /redkern_prom_flows_hook_errors_total 100/);
+  assert.match(text, /redkern_prom_flows_hook_errors_total 101/);
   assert.match(text, /redkern_prom_flows_enabled 0/);
 });
 
