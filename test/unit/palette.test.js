@@ -23,6 +23,18 @@ test('getPalette returns one context per runtime', () => {
   assert.equal(palette.tokenConfigured, false);
 });
 
+test('editor comms event listeners are shared by runtimes using the same event emitter', () => {
+  const events = new EventEmitter();
+  const first = fakeRED();
+  const second = fakeRED();
+  first.events = events;
+  second.events = events;
+  getPalette(first);
+  getPalette(second);
+  assert.equal(events.listenerCount('comms:connection-added'), 1);
+  assert.equal(events.listenerCount('comms:connection-removed'), 1);
+});
+
 test('claimExporter allows one exporter and re-claims by the same id', () => {
   const palette = getPalette(fakeRED());
   assert.equal(palette.claimExporter('a', {}), true);
@@ -69,6 +81,42 @@ test('runtime listeners are released after the last palette node closes', () => 
   releaseB();
   for (const event of ['flows:started', 'redkern:metrics:register', 'redkern:metrics:unregister']) {
     assert.equal(RED.events.listenerCount(event), 0);
+  }
+  assert.equal(RED.events.listenerCount('comms:connection-added'), 1);
+  assert.equal(RED.events.listenerCount('comms:connection-removed'), 1);
+});
+
+test('editor comms connections are counted without exposing client sessions', async () => {
+  const RED = fakeRED();
+  const palette = getPalette(RED);
+  palette.claimExporter('exporter', {
+    defaultMetrics: true,
+    prefix: 'nodered_',
+    hostLabel: false,
+    includeGlobalRegistry: false
+  });
+  const release = palette.acquire();
+  const originalNow = Date.now;
+  let now = 10000;
+  Date.now = () => now;
+  try {
+    RED.events.emit('comms:connection-added', { session: 'private-session-1' });
+    RED.events.emit('comms:connection-added', { session: 'private-session-2' });
+    now += 2500;
+    let text = await palette.render();
+    assert.match(text, /^nodered_editor_comms_clients 2$/m);
+    assert.match(text, /^nodered_editor_comms_client_age_seconds 2\.5$/m);
+    assert.doesNotMatch(text, /private-session/);
+
+    RED.events.emit('comms:connection-removed', { session: 'private-session-1' });
+    RED.events.emit('comms:connection-removed', { session: 'private-session-2' });
+    RED.events.emit('comms:connection-removed', { session: 'private-session-2' });
+    text = await palette.render();
+    assert.match(text, /^nodered_editor_comms_clients 0$/m);
+    assert.match(text, /^nodered_editor_comms_client_age_seconds 0$/m);
+  } finally {
+    Date.now = originalNow;
+    release();
   }
 });
 

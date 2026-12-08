@@ -117,8 +117,9 @@
 
 - PRM-DEF-1. Увімкнення на експортері, префікс дефолт `nodered_`.
 - PRM-DEF-2. Лейбл `host` опціональний, вимкнений. Вмикається вручну, щоб не ламати існуючі запити.
-- PRM-DEF-3. Event loop lag, GC і heap входять у default metrics; додатково лічильник деплоїв Node-RED
-  `nodered_flows_deploy_total`.
+- PRM-DEF-3. Event loop lag, GC, heap і V8 heap limit входять у default metrics; додатково лічильник деплоїв Node-RED
+  `nodered_flows_deploy_total`, кількість активних editor comms-з'єднань `nodered_editor_comms_clients` та вік
+  найстарішого з'єднання `nodered_editor_comms_client_age_seconds`, без session/client ID лейблів.
 
 *Перевірка:* `test/unit/default-metrics.test.js`, integration.
 

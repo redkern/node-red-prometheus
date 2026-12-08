@@ -40,6 +40,16 @@ spec:
             description: >-
               nodered_flows_deploy_total is absent. Either no exporter is deployed, default metrics are switched off,
               or the scrape configuration lost the 9550 endpoint.
+        - alert: RedkernEditorCommsClientTooOld
+          expr: nodered_editor_comms_client_age_seconds{job="node-red"} > 86400
+          for: 0m
+          labels:
+            severity: warning
+          annotations:
+            summary: "A Node-RED editor comms connection has been open for over 24 hours"
+            description: >-
+              An editor comms WebSocket connection has remained open for more than 24 hours. The metric does not expose
+              client or session IDs; reconnect the editor clients and investigate undrained debug streams.
         - alert: RedkernFlowErrorRateHigh
           expr: sum by (namespace, pod, flow_id) (rate(nodered_flow_errors_total{job="node-red"}[10m])) / clamp_min(sum by (namespace, pod, flow_id) (rate(nodered_flow_messages_received_total{job="node-red"}[10m])), 1e-9) > 0.05
           for: 2m

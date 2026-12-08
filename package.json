@@ -1,6 +1,6 @@
 {
   "name": "@redkern/node-red-prometheus",
-  "version": "1.1.0-rc.1",
+  "version": "1.1.0-rc.2",
   "description": "Prometheus metrics palette for Node-RED: counters, gauges, histograms and summaries with cardinality limits, a private registry and a dedicated exporter port",
   "keywords": [
     "node-red",

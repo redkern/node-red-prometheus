@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.0-rc.2 - 2026-12-08
+
+- Add Node.js heap limit and active Node-RED editor connection metrics, with an alert for connections older than 24 hours.
+- Reduce per-message flow-hook overhead while preserving flow metric behavior.
+
 ## 1.1.0-rc.1 - 2026-12-08
 
 - Add opt-in flow and node metrics with flow metadata, sampled node durations, and bounded cardinality.

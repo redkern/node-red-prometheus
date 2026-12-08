@@ -80,8 +80,12 @@ yellow (PRM-CARD-1..3). An allowlist per label maps unknown values to `other` (P
   with permission `redkern.prom.read`; requires `adminAuth`, answers 503 when no exporter is active. The body is the
   0.0.4 text format served as `text/plain` (see `docs/spec.md`, deviation В2).
 - One exporter per instance; a second one is red and opens no port (PRM-EXP-5).
-- **Default metrics** (PRM-DEF-1..3): process, heap, GC, event loop with the `nodered_` prefix, plus
-  `nodered_flows_deploy_total`. The optional `host` label is off by default (Kubernetes SD already adds `pod`).
+- **Default metrics** (PRM-DEF-1..3): process, heap, GC, event loop, V8 heap limit
+  (`nodered_nodejs_heap_size_limit_bytes`) and active editor comms connections
+  (`nodered_editor_comms_clients`) with the `nodered_` prefix, plus `nodered_flows_deploy_total` and the oldest active
+  editor connection age (`nodered_editor_comms_client_age_seconds`). The comms metrics do not expose client or session
+  IDs; `RedkernEditorCommsClientTooOld` alerts when a connection exceeds 24 hours. The optional `host` label is off
+  by default (Kubernetes SD already adds `pod`).
 - **Other palettes** (PRM-REG-6, PRM-REG-7): redkern palettes announce their metrics over `RED.events`; they appear in
   this `/metrics` and the palettes stop needing their own scrape ports. A duplicate metric name is served once (this
   palette first, then sources in announcement order) with a warning. Without this palette each one keeps serving its

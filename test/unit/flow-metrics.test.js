@@ -123,6 +123,9 @@ test('PRM-FLW-6, PRM-FLW-7, PRM-FLW-8, PRM-FLW-9, PRM-FLW-10, PRM-FLW-11, PRM-FL
     hasExporter: () => true
   });
   rt.hooks.get('onSend.redkern-prom-flows')(null);
+  const earlyNode = { id: 'early-node', type: 'function', z: 'tab-1' };
+  rt.hooks.get('onReceive.redkern-prom-flows')({ destination: { node: earlyNode } });
+  rt.hooks.get('onComplete.redkern-prom-flows')({ node: { node: earlyNode } });
   for (const handler of rt.handlers) handler.emit('log', { level: 20, z: 'tab-1', id: 'early-error', type: 'function' });
   rt.events.emit('flows:started', {
     config: { flows: [
@@ -188,6 +191,7 @@ test('PRM-FLW-14, PRM-FLW-26, PRM-FLW-27: deploys preserve tracked IDs and remov
   const flow = { id: 'tab-1', isGlobalFlow: false, parent: { isGlobalFlow: true } };
   const node = { id: 'node-1', type: 'inject', z: 'tab-1', _flow: flow };
   rt.hooks.get('onReceive.redkern-prom-flows')({ destination: { node } });
+  rt.hooks.get('onComplete.redkern-prom-flows')({ node: { node } });
   const secondNode = { id: 'node-2', type: 'inject', z: 'tab-2', _flow: { id: 'tab-2', isGlobalFlow: false, parent: { isGlobalFlow: true } } };
   rt.hooks.get('onReceive.redkern-prom-flows')({ destination: { node: secondNode } });
   rt.events.emit('flows:started', { config: { flows: [
@@ -197,6 +201,7 @@ test('PRM-FLW-14, PRM-FLW-26, PRM-FLW-27: deploys preserve tracked IDs and remov
   ] } });
   let text = await metrics.metrics();
   assert.match(text, /nodered_flow_messages_received_total\{flow_id="tab-1"\} 1/);
+  assert.match(text, /nodered_flow_messages_completed_total\{flow_id="tab-1"\} 1/);
   assert.match(text, /nodered_flow_messages_received_total\{flow_id="tab-2"\} 1/);
   assert.match(text, /flow_name="Renamed"/);
 
@@ -336,6 +341,9 @@ test('PRM-FLW-24: one hundred consecutive hook exceptions disable hooks without 
     warnOnce() {},
     recordDroppedSeries() {},
     hasExporter: () => true
+  });
+  rt.hooks.get('onComplete.redkern-prom-flows')({
+    node: { node: { id: 'early-node', type: 'inject', z: 'tab' } }
   });
   const callback = rt.hooks.get('onSend.redkern-prom-flows');
   const invalidEvents = new Proxy([], { get() { throw new Error('injected hook failure'); } });
