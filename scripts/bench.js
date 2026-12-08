@@ -3,9 +3,10 @@
 // Benchmark for the two hot paths of the palette:
 //   1. per-message cost of redkern-prom-metric inside a real Node-RED runtime, against a bare pass-through node;
 //   2. render time of /metrics for a realistic registry plus other redkern palettes as sources.
+// PRM-FLW-21, PRM-FLW-23, PRM-FLW-25: compare flow-hook overhead and sampled-duration cost.
 //
 // Usage: npm run bench            (BENCH_MESSAGES, BENCH_SERIES, BENCH_SOURCES tune the size)
-// Optional gates for CI: BENCH_MAX_OVERHEAD_US (per message), BENCH_MAX_RENDER_MS (one scrape).
+// Optional gates for CI: BENCH_MAX_OVERHEAD_US, BENCH_MAX_RENDER_MS, and flow-hook overhead over no-op hooks.
 
 const { performance } = require('node:perf_hooks');
 const helper = require('node-red-node-test-helper');
@@ -16,8 +17,18 @@ const BATCH = 500;
 const SERIES = Number(process.env.BENCH_SERIES || 10000);
 const SOURCES = Number(process.env.BENCH_SOURCES || 3);
 const ROUNDS = Number(process.env.BENCH_ROUNDS || 5);
+const FLOW_MESSAGES = Number(process.env.BENCH_FLOW_MESSAGES || 1000000);
+const FLOW_ROUNDS = Number(process.env.BENCH_FLOW_ROUNDS || 3);
 
 helper.init(require.resolve('node-red'));
+const registryUtil = helper._registryUtil;
+const originalRegistryInit = registryUtil?.init;
+if (originalRegistryInit) {
+  // node-red-node-test-helper's Node-RED 5 mock omits runtime.hooks; the real runtime exposes it.
+  registryUtil.init = (runtime) => originalRegistryInit({ ...runtime, hooks: helper._RED.hooks });
+}
+let registeredRED;
+let activeScenario;
 
 function passNode(RED) {
   RED.nodes.registerType('bench-pass', function (config) {
@@ -26,8 +37,26 @@ function passNode(RED) {
   });
 }
 
+function registerPromNodes(RED) {
+  registeredRED = RED;
+  if (activeScenario.flowMode === 'noop') {
+    RED.hooks.add('onSend.bench-noop', (_event) => {});
+    RED.hooks.add('onReceive.bench-noop', (_event) => {});
+    RED.hooks.add('onComplete.bench-noop', (_event) => {});
+  }
+  return promNodes(RED);
+}
+
 const tab = { id: 'f1', type: 'tab', label: 'bench' };
 const sink = { id: 'sink', type: 'helper', z: 'f1' };
+const chain = (count) => Array.from({ length: count }, (_, index) => ({
+  id: `flow-${index}`,
+  type: 'bench-pass',
+  z: 'f1',
+  x: 100 + index * 100,
+  y: 100,
+  wires: [[index === count - 1 ? 'sink' : `flow-${index + 1}`]]
+}));
 
 const scenarios = [
   { name: 'baseline pass-through', nodes: [{ id: 'n1', type: 'bench-pass', z: 'f1', wires: [['sink']] }] },
@@ -51,21 +80,35 @@ const scenarios = [
       { id: 'g', type: 'redkern-prom-metric-config', metricType: 'gauge', metricName: 'bench_queue', labelNames: '' },
       { id: 'n1', type: 'redkern-prom-metric', z: 'f1', metric: 'g', operation: 'set', value: 'depth', valueType: 'flow', labels: [], wires: [['sink']] }
     ]
-  }
+  },
+  { name: 'flow hooks disabled, 10-node chain', nodes: chain(10), source: 'flow-0', flowMode: 'disabled' },
+  { name: 'flow hooks no-op, 10-node chain', nodes: chain(10), source: 'flow-0', flowMode: 'noop' },
+  { name: 'flow hooks level=flow, 10-node chain', nodes: chain(10), source: 'flow-0', flowMode: 'flow' },
+  { name: 'flow hooks level=node, sample=0.01, 10-node chain', nodes: chain(10), source: 'flow-0', flowMode: 'node' }
 ];
 
 async function runScenario(scenario) {
-  await helper.load([passNode, promNodes], [tab, ...scenario.nodes, sink]);
-  // The test helper wraps Node.prototype methods in sinon spies that record every call; remove them, or the
-  // benchmark measures the spies and keeps every message in memory.
-  helper._sandbox.restore();
-  const node = helper.getNode('n1');
-  node.context().flow.set('depth', 42);
-  const sinkNode = helper.getNode('sink');
-  const kinds = ['order', 'refund', 'cancel', 'tip'];
-  const results = [];
-  for (let round = 0; round < ROUNDS; round += 1) {
-    // One listener only: Node-RED iterates input handlers in place, so removing one during delivery skips the next.
+  activeScenario = scenario;
+  const previousEnv = Object.fromEntries([
+    'REDKERN_PROM_FLOWS_ENABLED', 'REDKERN_PROM_FLOWS_LEVEL',
+    'REDKERN_PROM_FLOWS_NODE_TYPES', 'REDKERN_PROM_FLOWS_SAMPLE_RATE'
+  ].map((key) => [key, process.env[key]]));
+  process.env.REDKERN_PROM_FLOWS_ENABLED = scenario.flowMode && scenario.flowMode !== 'disabled' ? 'true' : 'false';
+  process.env.REDKERN_PROM_FLOWS_LEVEL = scenario.flowMode === 'node' ? 'node' : 'flow';
+  process.env.REDKERN_PROM_FLOWS_NODE_TYPES = 'bench-pass';
+  process.env.REDKERN_PROM_FLOWS_SAMPLE_RATE = '0.01';
+  try {
+    await helper.load([passNode, registerPromNodes], [tab, ...scenario.nodes, sink]);
+    // The test helper wraps Node.prototype methods in sinon spies that record every call; remove them, or the
+    // benchmark measures the spies and keeps every message in memory.
+    helper._sandbox.restore();
+    const node = helper.getNode(scenario.source || 'n1');
+    node.context().flow.set('depth', 42);
+    const sinkNode = helper.getNode('sink');
+    const kinds = ['order', 'refund', 'cancel', 'tip'];
+    const messages = scenario.flowMode ? FLOW_MESSAGES : MESSAGES;
+    const rounds = scenario.flowMode ? FLOW_ROUNDS : ROUNDS;
+    const results = [];
     let received = 0;
     let batchTarget = 0;
     let batchDone;
@@ -78,21 +121,42 @@ async function runScenario(scenario) {
       }
     };
     sinkNode.on('input', listener);
-    const started = performance.now();
-    // Messages are injected in bounded batches so the runtime queue stays small, like a consumer with backpressure.
-    for (let i = 0; i < MESSAGES; i += BATCH) {
-      batchTarget = Math.min(MESSAGES, i + BATCH);
-      const batch = new Promise((resolve) => { batchDone = resolve; });
-      for (let j = i; j < batchTarget; j += 1) node.receive({ payload: j, kind: kinds[j & 3], ms: j % 900 });
-      await batch;
+    async function sendMessages(count, measure = false) {
+      received = 0;
+      const started = performance.now();
+      for (let i = 0; i < count; i += BATCH) {
+        batchTarget = Math.min(count, i + BATCH);
+        const batch = new Promise((resolve) => { batchDone = resolve; });
+        for (let j = i; j < batchTarget; j += 1) node.receive({ payload: j, kind: kinds[j & 3] });
+        await batch;
+      }
+      const elapsed = performance.now() - started;
+      if (measure) results.push(elapsed);
     }
-    results.push(performance.now() - started);
+    await sendMessages(Math.min(messages, Math.max(BATCH, Math.floor(messages / 10))));
+    for (let round = 0; round < rounds; round += 1) await sendMessages(messages, true);
     sinkNode.removeListener('input', listener);
+    results.sort((a, b) => a - b);
+    const median = results[Math.floor(results.length / 2)];
+    return {
+      name: scenario.name,
+      msgPerSec: Math.round(messages / (median / 1000)),
+      usPerMsg: (median * 1000) / messages,
+      flowMode: scenario.flowMode
+    };
+  } finally {
+    await helper.unload();
+    if (registeredRED) {
+      require('../lib/palette.js').getPalette(registeredRED).flowMetrics.stop();
+      if (scenario.flowMode === 'noop') registeredRED.hooks.remove('*.bench-noop');
+    }
+    registeredRED = undefined;
+    activeScenario = undefined;
+    for (const [key, value] of Object.entries(previousEnv)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
   }
-  await helper.unload();
-  results.sort((a, b) => a - b);
-  const median = results[Math.floor(ROUNDS / 2)];
-  return { name: scenario.name, msgPerSec: Math.round(MESSAGES / (median / 1000)), usPerMsg: (median * 1000) / MESSAGES };
 }
 
 async function renderBench() {
@@ -145,6 +209,14 @@ async function renderBench() {
     row.overhead = row.usPerMsg - baseline;
     console.log(`| ${row.name} | ${row.msgPerSec} | ${row.usPerMsg.toFixed(2)} | ${row === rows[0] ? '-' : row.overhead.toFixed(2)} |`);
   }
+  const flowBaseline = rows.find((row) => row.flowMode === 'noop');
+  const disabledBaseline = rows.find((row) => row.flowMode === 'disabled');
+  const flowRows = rows.filter((row) => row.flowMode === 'flow' || row.flowMode === 'node');
+  console.log(`No-op hook dispatcher overhead: ${(((flowBaseline.usPerMsg / disabledBaseline.usPerMsg) - 1) * 100).toFixed(1)}% versus no hooks`);
+  for (const row of flowRows) {
+    row.overheadPercent = ((row.usPerMsg / flowBaseline.usPerMsg) - 1) * 100;
+    console.log(`${row.name}: ${row.overheadPercent.toFixed(1)}% overhead versus no-op hooks`);
+  }
   const render = await renderBench();
   console.log(`\n/metrics render: ${render.series} user series + default metrics + ${render.sources} sources x 200 families, ` +
     `${(render.bytes / 1024).toFixed(0)} KiB, p50 ${render.p50.toFixed(1)} ms, p95 ${render.p95.toFixed(1)} ms`);
@@ -152,9 +224,13 @@ async function renderBench() {
 
   const maxOverhead = Number(process.env.BENCH_MAX_OVERHEAD_US || Infinity);
   const maxRender = Number(process.env.BENCH_MAX_RENDER_MS || Infinity);
-  const worst = Math.max(...rows.slice(1).map((row) => row.overhead));
-  if (worst > maxOverhead || render.p95 > maxRender) {
-    console.error(`Benchmark gate failed: overhead ${worst.toFixed(2)} us (max ${maxOverhead}), render p95 ${render.p95.toFixed(1)} ms (max ${maxRender})`);
+  const maxFlowOverhead = Number(process.env.BENCH_MAX_FLOW_OVERHEAD_PERCENT || 5);
+  const maxNodeOverhead = Number(process.env.BENCH_MAX_NODE_OVERHEAD_PERCENT || 10);
+  const normalRows = rows.filter((row) => !row.flowMode);
+  const worst = Math.max(...normalRows.slice(1).map((row) => row.overhead));
+  const flowFailure = flowRows.some((row) => row.overheadPercent > (row.flowMode === 'node' ? maxNodeOverhead : maxFlowOverhead));
+  if (worst > maxOverhead || render.p95 > maxRender || flowFailure) {
+    console.error(`Benchmark gate failed: overhead ${worst.toFixed(2)} us (max ${maxOverhead}), flow hook budget ${maxFlowOverhead}%, node hook budget ${maxNodeOverhead}%, render p95 ${render.p95.toFixed(1)} ms (max ${maxRender})`);
     process.exitCode = 1;
   }
   process.exit();

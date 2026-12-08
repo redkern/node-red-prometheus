@@ -1,4 +1,4 @@
-# PRM-MET-8: alerts for @redkern/node-red-prometheus.
+# PRM-MET-8, PRM-FLW-31: alerts for @redkern/node-red-prometheus.
 # Adjust the job selector to the scrape job of your Node-RED pods (default below: job="node-red").
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
@@ -40,3 +40,32 @@ spec:
             description: >-
               nodered_flows_deploy_total is absent. Either no exporter is deployed, default metrics are switched off,
               or the scrape configuration lost the 9550 endpoint.
+        - alert: RedkernFlowErrorRateHigh
+          expr: sum by (namespace, pod, flow_id) (rate(nodered_flow_errors_total{job="node-red"}[10m])) / clamp_min(sum by (namespace, pod, flow_id) (rate(nodered_flow_messages_received_total{job="node-red"}[10m])), 1e-9) > 0.05
+          for: 2m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Flow {{ $labels.flow_id }} has a high error fraction on {{ $labels.pod }}"
+            description: >-
+              The 10-minute node error fraction is above 5%. Adjust this threshold for the flow if its normal
+              behavior requires a different error budget.
+        - alert: RedkernFlowSilent
+          expr: (nodered_flow_info{job="node-red", disabled="false", flow_id=~"REPLACE_WITH_CRITICAL_FLOW_IDS"} == 1) unless on (namespace, pod, flow_id) (nodered_flow_last_activity_timestamp_seconds{job="node-red"} > time() - 600)
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Critical flow {{ $labels.flow_id }} has been quiet"
+            description: >-
+              Replace the flow_id selector and tune the 600-second activity threshold for the critical flow.
+        - alert: RedkernFlowMetricsDisabled
+          expr: redkern_prom_flows_enabled{job="node-red"} == 0
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Automatic flow metrics are disabled on {{ $labels.pod }}"
+            description: >-
+              Flow metrics are disabled or their hooks were removed after repeated exceptions. Check
+              REDKERN_PROM_FLOWS_ENABLED and the Node-RED logs.

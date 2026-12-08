@@ -81,6 +81,12 @@ test('PRM-CARD-3: drops are counted in redkern_prom_dropped_series_total', async
   assert.match(await registry.metrics(), /redkern_prom_dropped_series_total\{metric="x_total"\} 2/);
 });
 
+test('PRM-FLW-18: flow cardinality drops use the shared dropped-series counter', async () => {
+  const { registry } = setup();
+  registry.recordDroppedSeries('nodered_flow_info');
+  assert.match(await registry.metrics(), /redkern_prom_dropped_series_total\{metric="nodered_flow_info"\} 1/);
+});
+
 test('limits of an adopted orphan are refreshed; differing live limits warn', () => {
   const { registry, warnings } = setup();
   registry.ensure('n1', def({ maxSeries: 1 }));

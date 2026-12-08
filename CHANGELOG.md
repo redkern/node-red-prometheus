@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.0-rc.1 - 2026-12-08
+
+- Add opt-in flow and node metrics with flow metadata, sampled node durations, and bounded cardinality.
+- Attribute nested subflow activity to its containing top-level tab and preserve tracked counters across redeploys.
+- Add flow-metrics Grafana panels, Prometheus alerts, documentation, and benchmark gates.
+
 ## 1.0.1 - 2026-12-07
 
 - Make palette colors visible in the Node-RED Flow Library.

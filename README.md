@@ -88,6 +88,54 @@ yellow (PRM-CARD-1..3). An allowlist per label maps unknown values to `other` (P
   own port, with the same metric names.
 - `includeGlobalRegistry` adds the global registry of this palette's own client copy (PRM-REG-2).
 
+### Automatic flow metrics (1.1.0)
+
+Flow metrics observe Node-RED runtime hooks; no metric nodes, flow edits or deploy are required. Collection is disabled
+by default. Set these environment variables (or the matching `redkernPromExporterFlows*` settings in `settings.js`)
+and restart Node-RED to enable it (PRM-FLW-2):
+
+| Environment variable | Default | Description |
+| --- | --- | --- |
+| `REDKERN_PROM_FLOWS_ENABLED` | `false` | Enable hook-based collection |
+| `REDKERN_PROM_FLOWS_LEVEL` | `flow` | `node` adds `node_type` breakdowns and sampled duration |
+| `REDKERN_PROM_FLOWS_NODE_TYPES` | `function,http request` | Types eligible for detailed labels and duration |
+| `REDKERN_PROM_FLOWS_SAMPLE_RATE` | `0.01` | Fraction of eligible messages timed; range `0..1` |
+| `REDKERN_PROM_FLOWS_MAX_FLOWS` | `500` | Maximum number of `flow_id` values, including reserved `other` |
+| `REDKERN_PROM_FLOWS_EXCLUDE` | empty | Comma-separated tab IDs excluded from collection |
+| `REDKERN_PROM_FLOWS_BUCKETS` | `0.001,0.005,0.025,0.1,0.5,2.5,10` | Duration histogram buckets in seconds |
+
+The dedicated `/metrics` exporter is still required to scrape these metrics. Hook collection itself does not depend on
+an exporter node. Invalid flow settings disable only flow metrics and are logged as `FLOWS_CONFIG_INVALID`.
+The versioned flow panels are in `observability/grafana-dashboard.json` (PRM-FLW-30).
+
+Counters identify flows by their stable tab ID. `nodered_flow_info` carries the tab label, folder (when
+`@redkern/node-red-flow-folders` is installed) and disabled state. In `node` level, configured types retain their type
+name and all other node types map to `node_type="other"`. Tabs beyond the cardinality limit map to `flow_id="other"`;
+there is no node-ID label. `received - completed` is a diagnostic difference, not a strict in-flight gauge: delay,
+join and other nodes can legitimately retain messages.
+
+Example PromQL (filter on your `job`/`pod` labels as appropriate):
+
+```promql
+# Highest message throughput, annotated with tab names and folders
+topk(10, sum by (flow_id) (rate(nodered_flow_messages_sent_total[5m])))
+  * on (flow_id) group_left (flow_name, folder)
+    max by (flow_id, flow_name, folder) (nodered_flow_info)
+
+# Error fraction by tab
+sum by (flow_id) (rate(nodered_flow_errors_total[10m]))
+  / clamp_min(sum by (flow_id) (rate(nodered_flow_messages_received_total[10m])), 1e-9)
+
+# p95 node processing duration (only when level=node)
+histogram_quantile(0.95, sum by (flow_id, node_type, le) (rate(nodered_flow_node_duration_seconds_bucket[5m])))
+
+# Quiet time in seconds for flows that have emitted at least one event
+time() - nodered_flow_last_activity_timestamp_seconds
+```
+
+In a multi-worker deployment, scrape each pod and aggregate in Prometheus; the palette intentionally adds no `pod`
+label (PRM-FLW-28). The Grafana dashboard and example flow alerts are in `observability/`.
+
 ## Deployment
 
 Helm values fragment for the Node-RED pods:
@@ -140,7 +188,9 @@ installed side by side: this one uses its own registry and port, so nothing is r
 ## Performance
 
 `npm run bench` runs the metric node inside a real Node-RED runtime against a bare pass-through node and renders
-`/metrics` for a large registry. On a 2-vCPU cloud runner (Node 22, Node-RED 5.0.10, 50 000 messages × 5 rounds):
+`/metrics` for a large registry. It also checks flow-hook and sampled-duration overhead (PRM-FLW-21, PRM-FLW-23,
+PRM-FLW-25), comparing the implementation with a three-hook no-op baseline and reporting the full hook dispatcher
+cost separately. CI measures 100 000 flow messages × 3 rounds:
 
 | scenario | msg/s | overhead per message |
 | --- | ---: | ---: |

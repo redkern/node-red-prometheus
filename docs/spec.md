@@ -206,3 +206,12 @@ Pre-release виходять як GitHub Release з tarball. Виняток із
 **В7. Нода `metric` не використовує `k.onInput` kit.** У kit 1.1.0 `onInput` при вимкненій палітрі завершує
 повідомлення без `send`, а при переповненні черги віддає помилку; це суперечить PRM-MET-6. Нода `metric` має власний
 обробник `input`, який завжди викликає `send(msg)` і `done()`, а kit використовує для логів, статусу і закриття.
+
+## 14. Automatic flow metrics (1.1.0)
+
+Flow metrics are now in scope for the 1.1.0 implementation. The requirements, agreed behavior, acceptance criteria,
+and rollout plan are maintained in [spec-1.1.0-flow-metrics.md](spec-1.1.0-flow-metrics.md): PRM-FLW-1, PRM-FLW-2,
+PRM-FLW-3, PRM-FLW-4, PRM-FLW-5, PRM-FLW-6, PRM-FLW-7, PRM-FLW-8, PRM-FLW-9, PRM-FLW-10, PRM-FLW-11,
+PRM-FLW-12, PRM-FLW-13, PRM-FLW-14, PRM-FLW-15, PRM-FLW-16, PRM-FLW-17, PRM-FLW-18, PRM-FLW-19, PRM-FLW-20,
+PRM-FLW-21, PRM-FLW-22, PRM-FLW-23, PRM-FLW-24, PRM-FLW-25, PRM-FLW-26, PRM-FLW-27, PRM-FLW-28, PRM-FLW-29,
+PRM-FLW-30 and PRM-FLW-31.
