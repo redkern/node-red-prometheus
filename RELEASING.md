@@ -20,7 +20,13 @@ version remains available as `@bootstrap`.
 Before preparing the first stable release, deploy the latest RC to a production-like environment with a copy of the
 production flows and scrape configuration. Verify the existing `Nodered | Runtime overview` dashboard queries without
 changes (enable `hostLabel` for this check), bearer-token scraping, redeploy counter retention, cardinality drops, and
-the `RedkernPromExporterDown` alert when the exporter is removed. Do not promote to stable until these checks pass.
+the `RedkernPromExporterDown` alert when the exporter is removed. The CI matrix also runs `npm run bench:heap`, which
+processes 10 million messages and fails if post-GC retained heap grows by more than 16 MiB. Do not promote to stable
+until these checks and the CI matrix pass.
+
+For 1.1.0 only, the release owner has explicitly deferred the production-like validation until after publication.
+This is a one-release exception: the checks remain pending and must not be reported as passed; complete them before the
+next stable release.
 
 1. After bootstrap verification and Trusted Publisher setup, set the stable version in `package.json` and
    `package-lock.json` and add a dated `## X.Y.Z - YYYY-MM-DD` entry to

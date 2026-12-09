@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.1.0 - 2026-12-09
+
+- Add opt-in flow and sampled node metrics with flow metadata, nested-subflow attribution, bounded cardinality, and
+  counters preserved across redeploys.
+- Add Node.js heap-limit and active Node-RED editor connection metrics, plus the corresponding dashboard panels and
+  exporter-down alert.
+- Reduce per-message flow-hook overhead and add CI coverage for benchmark budgets and heap stability after 10 million
+  messages.
+
 ## 1.1.0-rc.2 - 2026-12-08
 
 - Add Node.js heap limit and active Node-RED editor connection metrics, with an alert for connections older than 24 hours.

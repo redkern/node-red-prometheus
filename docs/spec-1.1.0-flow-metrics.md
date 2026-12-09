@@ -159,14 +159,49 @@
 8. На dev-копії продових флоу дашборд показує всі tabs, накладні витрати в Grafana (CPU, event loop lag) у межах
    бюджету.
 
-Критерії 1-7 покриті автотестами. 2026-12-08 локально перевірено санітизовану копію наданого flow: збережено 6 tabs і
-wiring, 353 runtime-вузли замінено на no-op stubs, а на кожному tab додано одноразовий синтетичний ланцюжок.
+Критерії 1-6 покриті автотестами; для критерію 7 CI перевіряє benchmark-бюджет і 10 млн повідомлень у heap stress
+тесті. 2026-12-09 локальний heap stress test на Node-RED 5.0.10 / Node.js 26.13.1 пройшов: sampled node mode,
+1-node graph, sample rate 0.01, повний GC після кожного мільйона повідомлень, межа приросту retained heap 16 MiB.
+Після 10 млн повідомлень heap становив 24.4 MiB проти 24.4 MiB після warm-up; усі проміжні виміри були 24.3–24.4 MiB.
+Дослідження попереднього падіння test-helper на 4 GiB виявило, що Proxy-обгортка `send` зберігала повідомлення після
+відновлення Sinon sandbox. Benchmark тепер відновлює prototype descriptors і `send` на runtime-вузлах перед вимірюванням.
+
+2026-12-08 локально перевірено санітизовану копію наданого flow: збережено 6 tabs і wiring, 353 runtime-вузли замінено
+на no-op stubs, а на кожному tab додано одноразовий синтетичний ланцюжок.
 Bearer-token scrape повернув flow/runtime метрики для всіх 6 tabs; усі 13 запитів у dashboard пакета виконалися, 11
 повернули серії. Два запити без серій очікувані для цього короткого прогону: подій помилок і cardinality drops не було.
 У наданому `Nodered | Runtime overview` без змін виконано всі 31 PromQL target; heap projection потребує довшої історії,
 а `process_open_fds` недоступна на macOS.
-Цей тест не вимірює CPU та event-loop lag на реальному навантаженні; критерій 8 і перевірка dev/prod-like середовища
-залишаються обов'язковими перед stable-релізом.
+
+Додатковий локальний stress test на Node-RED 5.0.10 / Node.js 26.13.1 використав ті самі 6 tabs і wiring, 351
+runtime-вузол як no-op stubs та 57 точок подачі. У кожному з трьох paired-прогонів було 114 000 синтетичних input
+повідомлень і близько 926 000 node invocations. CPU time на input: `disabled` 51.69 µs, no-op hooks 58.05 µs,
+`level=flow` 57.39 µs, `level=node` з sample rate 0.01 — 61.09 µs. Event-loop lag p95/p99: no-op hooks 92/98 ms,
+`flow` 88/90 ms, sampled `node` 94/111 ms. Ці показники — локальний високонавантажений runtime-тест, не production SLO.
+
+Після профілювання гарячих шляхів у `onReceiveNode`, `onSend`, `onCompleteNode`, `resolveSlot` і `recordNodeType`
+додано кеш слотів node-level counters із перевіркою ідентичності flow slot та типу ноди. Unit-тест перевіряє оновлення
+кешу при зміні flow, redeploy та типу ноди; повний coverage прогін після зміни пройшов (88 тестів, 100% statement,
+branch, function і line coverage).
+
+2026-12-09 standalone тест повторено після оптимізації на Node-RED 5.0.10 / Node.js 26.13.1 у трьох раундах:
+синтетичний граф мав 6 tabs, 351 workload-вузол (57 джерел і 294 pass-through stubs), 8 активних stubs на повідомлення.
+Кожен раунд обробив 114 000 входів і рівно 912 000 `onReceive` invocations у режимах із flow metrics. Медіана CPU
+time з process counters на input: no-op hooks 12.34 µs, `level=flow` 13.91 µs (+12.7% до no-op), sampled
+`level=node` з rate 0.01 — 15.53 µs (+25.9%). Для порівняння, до оптимізації медіани були 14.22, 16.05 і 18.21 µs
+відповідно (+12.9% і +28.1% до no-op для flow/node). Це свідчить про менший виміряний оверхед у цьому тесті, але
+не є production SLO. Максимум p99 event-loop lag у односекундних scrape-вікнах (медіана трьох раундів): no-op 32.7 ms,
+`flow` 36.6 ms, sampled `node` 24.5 ms. Усі раунди завершилися; у режимах flow/node підтверджено всі 6 `flow_info`
+серій і очікувані лічильники повідомлень.
+
+Цей process-CPU тест перевищує відсоткові межі 5%/10%, визначені для окремого CI benchmark, але метрика та джерело
+навантаження відрізняються від benchmark harness. Harness тепер відновлює test-helper instrumentation і чергує режими
+між раундами. На цій macOS-машині результати все ще залежать від зовнішнього CPU навантаження: локально зафіксовано як
+проходження, так і падіння gate; тому остаточне підтвердження performance gate — CI на чистих runners, а не цей локальний
+результат.
+У навантажувальних тестах бізнес-логіка була замінена безпечними заглушками; standalone-граф не відтворював wiring
+наданого flow і не запускався на dev Node-RED. Production-like перевірку критерію 8 явно відкладено для релізу 1.1.0;
+вона залишається невиконаною post-release перевіркою і має бути завершена до наступного stable-релізу.
 
 ## 12. Етапи і розкатка
 
