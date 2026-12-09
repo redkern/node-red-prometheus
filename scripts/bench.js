@@ -6,6 +6,7 @@
 // PRM-FLW-21, PRM-FLW-23, PRM-FLW-25: compare flow-hook overhead and sampled-duration cost.
 //
 // Usage: npm run bench            (BENCH_MESSAGES, BENCH_SERIES, BENCH_SOURCES tune the size)
+//        npm run bench:heap       (BENCH_HEAP_MESSAGES tunes the message count)
 // Optional gates for CI: BENCH_MAX_OVERHEAD_US, BENCH_MAX_RENDER_MS, and flow-hook overhead over no-op hooks.
 
 const { performance } = require('node:perf_hooks');
@@ -19,16 +20,36 @@ const SOURCES = Number(process.env.BENCH_SOURCES || 3);
 const ROUNDS = Number(process.env.BENCH_ROUNDS || 5);
 const FLOW_MESSAGES = Number(process.env.BENCH_FLOW_MESSAGES || 1000000);
 const FLOW_ROUNDS = Number(process.env.BENCH_FLOW_ROUNDS || 3);
+const HEAP_MESSAGES = Number(process.env.BENCH_HEAP_MESSAGES || 10000000);
+const HEAP_SAMPLE_INTERVAL = Number(process.env.BENCH_HEAP_SAMPLE_INTERVAL || 1000000);
+const HEAP_MAX_GROWTH_BYTES = Number(process.env.BENCH_HEAP_MAX_GROWTH_MB || 16) * 1024 * 1024;
 
 helper.init(require.resolve('node-red'));
 const registryUtil = helper._registryUtil;
 const originalRegistryInit = registryUtil?.init;
+const nodeMethodNames = ['log', 'status', 'warn', 'error', 'debug', 'trace', 'send'];
+const originalNodeMethodDescriptors = new Map(nodeMethodNames.map((name) => [
+  name,
+  Object.getOwnPropertyDescriptor(helper._NodePrototype, name)
+]));
 if (originalRegistryInit) {
   // node-red-node-test-helper's Node-RED 5 mock omits runtime.hooks; the real runtime exposes it.
   registryUtil.init = (runtime) => originalRegistryInit({ ...runtime, hooks: helper._RED.hooks });
 }
 let registeredRED;
 let activeScenario;
+
+function restoreNodeInstrumentation(nodes = []) {
+  const instrumentedSend = helper._NodePrototype.send;
+  helper._sandbox.restore();
+  for (const [name, descriptor] of originalNodeMethodDescriptors) {
+    Object.defineProperty(helper._NodePrototype, name, descriptor);
+  }
+  const originalSend = originalNodeMethodDescriptors.get('send').value;
+  for (const node of nodes) {
+    if (node.send === instrumentedSend) node.send = originalSend;
+  }
+}
 
 function passNode(RED) {
   RED.nodes.registerType('bench-pass', function (config) {
@@ -57,6 +78,14 @@ const chain = (count) => Array.from({ length: count }, (_, index) => ({
   y: 100,
   wires: [[index === count - 1 ? 'sink' : `flow-${index + 1}`]]
 }));
+
+const HEAP_SCENARIO = {
+  name: 'flow hooks level=node, sample=0.01, 1-node chain',
+  nodes: chain(1),
+  source: 'flow-0',
+  flowMode: 'node',
+  heapStress: true
+};
 
 const scenarios = [
   { name: 'baseline pass-through', nodes: [{ id: 'n1', type: 'bench-pass', z: 'f1', wires: [['sink']] }] },
@@ -87,7 +116,7 @@ const scenarios = [
   { name: 'flow hooks level=node, sample=0.01, 10-node chain', nodes: chain(10), source: 'flow-0', flowMode: 'node' }
 ];
 
-async function runScenario(scenario) {
+async function runScenario(scenario, roundCount) {
   activeScenario = scenario;
   const previousEnv = Object.fromEntries([
     'REDKERN_PROM_FLOWS_ENABLED', 'REDKERN_PROM_FLOWS_LEVEL',
@@ -97,21 +126,26 @@ async function runScenario(scenario) {
   process.env.REDKERN_PROM_FLOWS_LEVEL = scenario.flowMode === 'node' ? 'node' : 'flow';
   process.env.REDKERN_PROM_FLOWS_NODE_TYPES = 'bench-pass';
   process.env.REDKERN_PROM_FLOWS_SAMPLE_RATE = '0.01';
+  let runtimeNodes = [];
   try {
     await helper.load([passNode, registerPromNodes], [tab, ...scenario.nodes, sink]);
     // The test helper wraps Node.prototype methods in sinon spies that record every call; remove them, or the
-    // benchmark measures the spies and keeps every message in memory.
-    helper._sandbox.restore();
+    // benchmark measures the spies and keeps every message in memory. It also installs Proxy wrappers outside
+    // the sandbox, so restore the original descriptors explicitly.
+    runtimeNodes = [...scenario.nodes.map(({ id }) => helper.getNode(id)), helper.getNode('sink')].filter(Boolean);
+    restoreNodeInstrumentation(runtimeNodes);
     const node = helper.getNode(scenario.source || 'n1');
     node.context().flow.set('depth', 42);
     const sinkNode = helper.getNode('sink');
     const kinds = ['order', 'refund', 'cancel', 'tip'];
-    const messages = scenario.flowMode ? FLOW_MESSAGES : MESSAGES;
-    const rounds = scenario.flowMode ? FLOW_ROUNDS : ROUNDS;
+    const messages = scenario.heapStress ? HEAP_MESSAGES : scenario.flowMode ? FLOW_MESSAGES : MESSAGES;
+    const rounds = scenario.heapStress ? 1 : scenario.flowMode ? (roundCount ?? FLOW_ROUNDS) : ROUNDS;
     const results = [];
+    const heapSamples = [];
     let received = 0;
     let batchTarget = 0;
     let batchDone;
+    let measuredMessages = 0;
     const listener = () => {
       received += 1;
       if (received >= batchTarget && batchDone) {
@@ -129,11 +163,28 @@ async function runScenario(scenario) {
         const batch = new Promise((resolve) => { batchDone = resolve; });
         for (let j = i; j < batchTarget; j += 1) node.receive({ payload: j, kind: kinds[j & 3] });
         await batch;
+        if (scenario.heapStress && measure) {
+          measuredMessages += batchTarget - i;
+          if (measuredMessages % HEAP_SAMPLE_INTERVAL === 0 || measuredMessages === count) {
+            global.gc();
+            heapSamples.push({
+              messages: measuredMessages,
+              heapUsedBytes: process.memoryUsage().heapUsed
+            });
+          }
+        }
       }
       const elapsed = performance.now() - started;
       if (measure) results.push(elapsed);
     }
-    await sendMessages(Math.min(messages, Math.max(BATCH, Math.floor(messages / 10))));
+    const warmupMessages = scenario.heapStress
+      ? Math.min(messages, 100000)
+      : Math.min(messages, Math.max(BATCH, Math.floor(messages / 10)));
+    await sendMessages(warmupMessages);
+    if (scenario.heapStress) {
+      global.gc();
+      heapSamples.push({ messages: 0, heapUsedBytes: process.memoryUsage().heapUsed });
+    }
     for (let round = 0; round < rounds; round += 1) await sendMessages(messages, true);
     sinkNode.removeListener('input', listener);
     results.sort((a, b) => a - b);
@@ -142,10 +193,12 @@ async function runScenario(scenario) {
       name: scenario.name,
       msgPerSec: Math.round(messages / (median / 1000)),
       usPerMsg: (median * 1000) / messages,
-      flowMode: scenario.flowMode
+      flowMode: scenario.flowMode,
+      heapSamples
     };
   } finally {
     await helper.unload();
+    restoreNodeInstrumentation(runtimeNodes);
     if (registeredRED) {
       require('../lib/palette.js').getPalette(registeredRED).flowMetrics.stop();
       if (scenario.flowMode === 'noop') registeredRED.hooks.remove('*.bench-noop');
@@ -199,10 +252,58 @@ async function renderBench() {
 
 (async () => {
   await new Promise((resolve) => helper.startServer(resolve));
-  const rows = [];
-  for (const scenario of scenarios) rows.push(await runScenario(scenario));
+  if (process.argv.includes('--heap')) {
+    if (typeof global.gc !== 'function') throw new Error('Heap stress requires --expose-gc');
+    if (!Number.isSafeInteger(HEAP_MESSAGES) || HEAP_MESSAGES < 3 * HEAP_SAMPLE_INTERVAL ||
+        !Number.isSafeInteger(HEAP_SAMPLE_INTERVAL) || HEAP_SAMPLE_INTERVAL < BATCH ||
+        HEAP_SAMPLE_INTERVAL % BATCH !== 0 || !Number.isFinite(HEAP_MAX_GROWTH_BYTES) ||
+        HEAP_MAX_GROWTH_BYTES <= 0) {
+      throw new Error('Invalid heap stress limits; use at least three sample intervals and a positive heap-growth limit');
+    }
+    const result = await runScenario(HEAP_SCENARIO);
+    const baseline = result.heapSamples[0].heapUsedBytes;
+    const peakGrowth = Math.max(...result.heapSamples.map((sample) => sample.heapUsedBytes - baseline));
+    const finalGrowth = result.heapSamples.at(-1).heapUsedBytes - baseline;
+    console.log(`Node ${process.version}, Node-RED ${require('node-red/package.json').version}`);
+    for (const sample of result.heapSamples) {
+      console.log(`${sample.messages.toLocaleString()} messages: ${(sample.heapUsedBytes / 1024 / 1024).toFixed(1)} MiB heap after GC`);
+    }
+    console.log(`Peak retained heap growth: ${(peakGrowth / 1024 / 1024).toFixed(1)} MiB; ` +
+      `final growth: ${(finalGrowth / 1024 / 1024).toFixed(1)} MiB; ` +
+      `limit: ${(HEAP_MAX_GROWTH_BYTES / 1024 / 1024).toFixed(1)} MiB`);
+    await new Promise((resolve) => helper.stopServer(resolve));
+    if (result.heapSamples.length < 4 || peakGrowth > HEAP_MAX_GROWTH_BYTES) {
+      throw new Error(`Heap growth exceeded the limit or too few checkpoints were collected: ${peakGrowth} bytes`);
+    }
+    return;
+  }
+  const rowsByName = new Map();
+  for (const scenario of scenarios.filter((item) => !item.flowMode)) {
+    rowsByName.set(scenario.name, await runScenario(scenario));
+  }
+  const flowScenarios = scenarios.filter((item) => item.flowMode);
+  const flowSamples = new Map(flowScenarios.map((scenario) => [scenario.name, []]));
+  for (let round = 0; round < FLOW_ROUNDS; round += 1) {
+    for (let offset = 0; offset < flowScenarios.length; offset += 1) {
+      const scenario = flowScenarios[(offset + round) % flowScenarios.length];
+      const result = await runScenario(scenario, 1);
+      flowSamples.get(scenario.name).push(result.usPerMsg);
+    }
+  }
+  for (const scenario of flowScenarios) {
+    const samples = flowSamples.get(scenario.name).sort((a, b) => a - b);
+    const medianUsPerMsg = samples[Math.floor(samples.length / 2)];
+    rowsByName.set(scenario.name, {
+      name: scenario.name,
+      msgPerSec: Math.round(1000000 / medianUsPerMsg),
+      usPerMsg: medianUsPerMsg,
+      flowMode: scenario.flowMode
+    });
+  }
+  const rows = scenarios.map((scenario) => rowsByName.get(scenario.name));
   const baseline = rows[0].usPerMsg;
-  console.log(`Node ${process.version}, Node-RED ${require('node-red/package.json').version}, ${MESSAGES} messages x ${ROUNDS} rounds (median)\n`);
+  console.log(`Node ${process.version}, Node-RED ${require('node-red/package.json').version}, ` +
+    `${MESSAGES} messages x ${ROUNDS} and ${FLOW_MESSAGES} flow messages x ${FLOW_ROUNDS} rounds (median)\n`);
   console.log('| scenario | msg/s | us/msg | overhead us/msg |');
   console.log('| --- | ---: | ---: | ---: |');
   for (const row of rows) {

@@ -35,6 +35,8 @@ jobs:
           BENCH_MAX_FLOW_OVERHEAD_PERCENT: "5"
           BENCH_MAX_NODE_OVERHEAD_PERCENT: "10"
           BENCH_MAX_RENDER_MS: "500"
+      - name: Flow metrics heap stability (10 million messages)
+        run: npm run bench:heap
       - run: npm run check:editor
       - run: npm run verify:requirements
       - run: npm run check:pack

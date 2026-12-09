@@ -39,6 +39,18 @@ jobs:
         env:
           RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
       - run: npm run test:coverage
+      - name: Benchmark (flow-hook overhead and exporter rendering)
+        run: npm run bench
+        env:
+          BENCH_MESSAGES: "20000"
+          BENCH_FLOW_MESSAGES: "100000"
+          BENCH_FLOW_ROUNDS: "3"
+          BENCH_MAX_OVERHEAD_US: "25"
+          BENCH_MAX_FLOW_OVERHEAD_PERCENT: "5"
+          BENCH_MAX_NODE_OVERHEAD_PERCENT: "10"
+          BENCH_MAX_RENDER_MS: "500"
+      - name: Flow metrics heap stability (10 million messages)
+        run: npm run bench:heap
       - run: npm run check:editor
       - run: npm run verify:requirements
       - run: npm run check:pack

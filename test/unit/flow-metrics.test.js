@@ -219,6 +219,57 @@ test('PRM-FLW-14, PRM-FLW-26, PRM-FLW-27: deploys preserve tracked IDs and remov
   assert.equal(warnings.length, 0);
 });
 
+test('node-level counter cache refreshes when a node changes type or flow', async () => {
+  const rt = runtime();
+  const metrics = createFlowMetrics({
+    RED: rt.RED,
+    promClient,
+    config: config({ nodeTypes: ['function', 'http request'], sampleRate: 0 }),
+    log: { error() {} },
+    warnOnce() {},
+    recordDroppedSeries() {},
+    hasExporter: () => true
+  });
+  const flow = (id) => ({ id, isGlobalFlow: false, parent: { isGlobalFlow: true } });
+  const started = (type, z) => rt.events.emit('flows:started', { config: { flows: [
+    { id: 'tab-1', type: 'tab', label: 'First' },
+    { id: 'tab-2', type: 'tab', label: 'Second' },
+    { id: 'node-1', type, z }
+  ] } });
+  const node = { id: 'node-1', type: 'function', z: 'tab-1', _flow: flow('tab-1') };
+  const receive = () => rt.hooks.get('onReceive.redkern-prom-flows')({ destination: { node } });
+  const complete = () => rt.hooks.get('onComplete.redkern-prom-flows')({ node: { node } });
+
+  started('function', 'tab-1');
+  for (const handler of rt.handlers) {
+    handler.emit('log', { level: 20, z: 'tab-1', id: 'node-1', type: 'function' });
+    handler.emit('log', { level: 20, z: 'tab-1', id: 'node-1', type: 'function' });
+  }
+  receive();
+  complete();
+
+  node.type = 'http request';
+  started('http request', 'tab-1');
+  receive();
+  complete();
+
+  node.type = 'function';
+  node.z = 'tab-2';
+  node._flow = flow('tab-2');
+  started('function', 'tab-2');
+  receive();
+  complete();
+
+  const text = await metrics.metrics();
+  assert.match(text, /nodered_flow_messages_received_total\{flow_id="tab-1",node_type="function"\} 1/);
+  assert.match(text, /nodered_flow_messages_completed_total\{flow_id="tab-1",node_type="function"\} 1/);
+  assert.match(text, /nodered_flow_errors_total\{flow_id="tab-1",node_type="function"\} 2/);
+  assert.match(text, /nodered_flow_messages_received_total\{flow_id="tab-1",node_type="http request"\} 1/);
+  assert.match(text, /nodered_flow_messages_completed_total\{flow_id="tab-1",node_type="http request"\} 1/);
+  assert.match(text, /nodered_flow_messages_received_total\{flow_id="tab-2",node_type="function"\} 1/);
+  assert.match(text, /nodered_flow_messages_completed_total\{flow_id="tab-2",node_type="function"\} 1/);
+});
+
 test('PRM-FLW-20: disabled tabs retain metadata only and excluded tabs are omitted', async () => {
   const rt = runtime();
   const warnings = [];
