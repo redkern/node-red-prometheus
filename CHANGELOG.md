@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+## 1.1.1 - 2026-12-10
+
+- Add a configurable `/redkernMetrics` endpoint by default on the Node-RED HTTP port, with optional Bearer authentication
+  and a network exposure warning when authentication is disabled.
+
 ## 1.1.0 - 2026-12-09
 
 - Add opt-in flow and sampled node metrics with flow metadata, nested-subflow attribution, bounded cardinality, and

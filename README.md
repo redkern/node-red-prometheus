@@ -1,8 +1,8 @@
 # @redkern/node-red-prometheus
 
 Prometheus metrics for Node-RED flows: counters, gauges, histograms and summaries with a per-metric cardinality limit,
-a palette-private registry and a `/metrics` endpoint on a dedicated port. It also collects the metrics of the other
-redkern palettes (gateway, snowflake, redis, kafka, scheduler) into the same endpoint.
+a palette-private registry and a configurable `/metrics` endpoint. It also collects the metrics of the other redkern
+palettes (gateway, snowflake, redis, kafka, scheduler) into the same endpoint.
 
 Successor of `@yroshcha/node-red-contrib-nodered-metrics` (no automatic migration).
 
@@ -33,7 +33,7 @@ npm install https://github.com/redkern/node-red-prometheus/releases/download/v1.
 | --- | --- |
 | `redkern-prom-metric-config` (config) | One metric: type, Prometheus name, labels, buckets or percentiles, `maxSeriesPerMetric`, label allowlists |
 | `redkern-prom-metric` | Writes the metric for each message (`inc`, `dec`, `set`, `observe`, `startTimer`, `stopTimer`) and forwards the message unchanged |
-| `redkern-prom-exporter` | Serves `/metrics` on port 9550 (or on the admin API) with default Node.js metrics and the metrics of other redkern palettes |
+| `redkern-prom-exporter` | Serves aggregated metrics on the Node-RED HTTP port, dedicated port, or admin API |
 
 See `examples/` (Import > Examples > @redkern/node-red-prometheus in the editor).
 
@@ -68,14 +68,16 @@ yellow (PRM-CARD-1..3). An allowlist per label maps unknown values to `other` (P
 | Setting | Source | Default |
 | --- | --- | --- |
 | Port | `REDKERN_PROM_INTERNAL_PORT` or `redkernPromExporterInternalPort` in settings.js | 9550 |
-| Token | `REDKERN_PROM_METRICS_TOKEN` or `redkernPromExporterMetricsToken` | none (required for the dedicated port) |
+| Token | `REDKERN_PROM_METRICS_TOKEN` or `redkernPromExporterMetricsToken` | optional; required for Bearer auth or dedicated port |
 | Palette switch | `REDKERN_PROM_ENABLED` or `redkernPromExporterEnabled` | `true` |
 
-- **Dedicated port** (default, PRM-EXP-1): the `@redkern/node-red-kit` internal listener,
-  `GET http://<pod>:9550/redkern/prom/metrics`. The public `httpNode` port is never used.
-- **Authentication** (PRM-EXP-4): Prometheus sends `Authorization: Bearer <token>`. The token (32-4096 printable
-  characters, not reused by other route classes) comes only from the environment or settings.js. Without it the exporter
-  is red in this mode; an invalid token or port disables the palette (kit rule).
+- **Node-RED HTTP port** (default): `GET http://<pod>:1880/redkernMetrics`; the path is configurable on the exporter node and
+  defaults to `/redkernMetrics`. Select **None** or **Bearer token** authentication. Bearer auth uses
+  `REDKERN_PROM_METRICS_TOKEN` or `redkernPromExporterMetricsToken` in settings.js. With no auth, anyone who can reach
+  the endpoint can read metrics; restrict it with a private network, firewall, or ingress policy.
+- **Dedicated port**: the `@redkern/node-red-kit` internal listener, `GET http://<pod>:9550/redkern/prom/metrics`.
+  This mode always uses `Authorization: Bearer <token>`; the token must be 32-4096 printable characters and cannot be
+  reused by other route classes. Without it the exporter is red; an invalid token or port disables the palette (kit rule).
 - **Admin API** mode (PRM-EXP-2, PRM-EXP-3): the Node-RED port itself, `GET <httpAdminRoot>/redkern/prom/metrics`
   with permission `redkern.prom.read`; requires `adminAuth`, answers 503 when no exporter is active. The body is the
   0.0.4 text format served as `text/plain` (see `docs/spec.md`, deviation В2).
@@ -142,7 +144,7 @@ label (PRM-FLW-28). The Grafana dashboard and example flow alerts are in `observ
 
 ## Deployment
 
-Helm values fragment for the Node-RED pods:
+Helm values fragment for the Node-RED pods when using the dedicated-port mode:
 
 ```yaml
 env:
@@ -158,7 +160,7 @@ ports:
     containerPort: 9550
 ```
 
-ServiceMonitor (the token is mandatory, so plain `prometheus.io/*` pod annotations are not enough):
+ServiceMonitor for the dedicated-port mode (the token is mandatory, so plain `prometheus.io/*` pod annotations are not enough):
 
 ```yaml
 apiVersion: monitoring.coreos.com/v1

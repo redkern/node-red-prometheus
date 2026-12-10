@@ -13,6 +13,14 @@ test('parseLimit accepts positive integers only', () => {
   assert.equal(internals.parseLimit('25'), 25);
 });
 
+test('endpoint paths must be absolute, literal paths without empty or traversal segments', () => {
+  assert.equal(internals.isValidEndpointPath('/metrics'), true);
+  assert.equal(internals.isValidEndpointPath('/ops/metrics'), true);
+  for (const path of ['metrics', '/', '/ops//metrics', '/../metrics', '/metrics?x=1', '/metrics#x', '/has space']) {
+    assert.equal(internals.isValidEndpointPath(path), false, path);
+  }
+});
+
 test('splitList and parseAllowlist normalize editor values', () => {
   assert.deepEqual(internals.splitList([' a ', '', 'b']), ['a', 'b']);
   assert.deepEqual(internals.splitList(undefined), []);

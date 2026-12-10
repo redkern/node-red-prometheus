@@ -8,7 +8,7 @@
 ## 1. Мета
 
 Палітра для інструментації флоу метриками Prometheus: counter, gauge, histogram, summary із захистом від вибуху
-кардинальності, власним реєстром і експортом на окремий порт. Замінює `@yroshcha/node-red-contrib-nodered-metrics`.
+кардинальності, власним реєстром і налаштовуваним HTTP-експортом. Замінює `@yroshcha/node-red-contrib-nodered-metrics`.
 
 ## 2. Дефекти старого пакета, які ТЗ закриває
 
@@ -16,7 +16,7 @@
 | --- | --- | --- |
 | D1 | Глобальний `promClient.register`: конфлікти з іншими палітрами | PRM-REG-1 |
 | D2 | Лейбли з `msg` без ліміту кардинальності | PRM-CARD-* |
-| D3 | `/metrics` на `httpNode`, тобто на публічному порту | PRM-EXP-1 |
+| D3 | Жорстко заданий `/metrics` на публічному `httpNode` без налаштування шляху й авторизації | PRM-EXP-1 |
 | D4 | Видалення роуту через приватний `_router.stack` Express | PRM-EXP-3 |
 | D5 | Типи нод без префікса (`nodered-metric`) | розділ 3 |
 | D6 | Лейбл `host` у default metrics дублює лейбл `pod` з Kubernetes SD | PRM-DEF-2 |
@@ -28,7 +28,7 @@
 | npm / GitHub | `@redkern/node-red-prometheus` / `redkern/node-red-prometheus` |
 | Префікс типів | `redkern-prom-` |
 | Категорія | `redkern prom` |
-| Env | `REDKERN_PROM_ENABLED`, `REDKERN_PROM_INTERNAL_PORT` (дефолт 9550), `REDKERN_PROM_METRICS_TOKEN` (обов'язковий для окремого порту; див. розділ 13, В1) |
+| Env | `REDKERN_PROM_ENABLED`, `REDKERN_PROM_INTERNAL_PORT` (дефолт 9550), `REDKERN_PROM_METRICS_TOKEN` (для Bearer auth і обов'язковий для окремого порту; див. розділ 13, В1) |
 | settings.js | `redkern.prom` (див. розділ 13, В4: фактичні імена за конвенцією kit) |
 | Логи | `[redkern:prom]` |
 
@@ -100,15 +100,16 @@
 
 ## 7. Експорт
 
-- PRM-EXP-1. Дефолт: окремий HTTP-листенер через `createInternalServer` з kit на порту 9550 з таблиці доменів kit
-  (перевизначається `REDKERN_PROM_INTERNAL_PORT`). Роут kit: `/redkern/prom/metrics`; адресу bind обирає kit
-  (`0.0.0.0` для token-роутів), тож поле `host` і `REDKERN_PROM_HOST` прибрані (розділ 13, В1).
-- PRM-EXP-2. Режим `httpAdmin` (той самий порт, що й Node-RED) з правом `redkern.prom.read` як альтернатива.
-  Режиму `httpNode` немає. *Див. В2.*
-- PRM-EXP-3. Роут реєструється один раз у замиканні палітри (`createRouteRegistry`); без активного експортера відповідь 503.
-- PRM-EXP-4. Роут `/metrics` має власний клас авторизації (KIT-HTTP-6): токен `metrics`, окремий від токенів інших
-  палітр, або явний прапорець `allowUnauthenticated` для скрейпу всередині кластера, де мережу ізолює Kubernetes.
-  Prometheus скрейпить IP пода, тож режим `auth: 'local'` для `/metrics` не підходить.
+- PRM-EXP-1. Дефолт — маршрут на Node-RED `httpNode` (звичайний порт 1880), шлях `/redkernMetrics`. Шлях задається в
+  exporter-ноді та перевіряється як абсолютний literal path без query, fragment і traversal сегментів.
+- PRM-EXP-2. Режим `httpAdmin` (той самий порт, що й Node-RED) з правом `redkern.prom.read`.
+- PRM-EXP-3. Public `httpNode` middleware реєструється один раз через публічний API, не через приватний
+  `_router.stack`. Коли exporter неактивний, middleware передає запит далі; admin API без активного exporter відповідає
+  503. Під час рендерингу метрик помилка повертає 500 і пишеться в лог.
+- PRM-EXP-4. Для `httpNode` у редакторі вибирається `none` або Bearer auth. Без авторизації палітра показує
+  попередження про доступність метрик усім, хто досягає endpoint, і радить обмежити мережевий доступ. Bearer auth
+  використовує `REDKERN_PROM_METRICS_TOKEN` або `redkernPromExporterMetricsToken`. Dedicated port завжди захищений
+  Bearer token; Admin API вимагає `adminAuth` та `redkern.prom.read`.
 - PRM-EXP-5. На інстанс працює один експортер: друга нода `redkern-prom-exporter` отримує червоний статус і не відкриває порт.
 
 *Перевірка:* `test/unit/listener.test.js`, integration.
@@ -191,7 +192,8 @@ Pre-release виходять як GitHub Release з tarball. Виняток із
 
 **В3. «503 після видалення експортера» в режимі окремого порту (критерій 4).** У режимі httpAdmin роут лишається і
 відповідає 503. У режимі окремого порту kit закриває листенер разом з останнім лізом, тож Prometheus бачить
-`connection refused`, `up == 0` і алерт `RedkernPromExporterDown`; старого вмісту немає в жодному режимі.
+`connection refused`, `up == 0` і алерт `RedkernPromExporterDown`; httpNode middleware передає запит далі, коли exporter
+неактивний. Старого вмісту немає в жодному режимі.
 
 **В4. Імена налаштувань settings.js.** Kit читає налаштування палітри за конвенцією Node-RED з префіксом типу
 (`readSettings`), а не з вкладеного об'єкта `redkern.prom`. Фактичні імена: `redkernPromExporterInternalPort`,
@@ -203,6 +205,12 @@ Pre-release виходять як GitHub Release з tarball. Виняток із
 
 **В6. PRM-MET-7 (`observeAge`) відкладено.** ТЗ прив'язує її до kit 1.1.0 з trace (KIT-TRC-1), але опублікований kit
 1.1.0 модуля trace не містить. Операція виходить у палітрі 1.1.0 разом з kit, що його має.
+
+**В8. Налаштовуваний endpoint на `httpNode`.** Рішення 2026-12-10: на вимогу користувача exporter за замовчуванням
+віддає агреговані метрики на `httpNode` за шляхом `/redkernMetrics`. Шлях та спосіб авторизації (`none` або Bearer) задаються
+в exporter-ноді. Відкритий режим дозволений лише з явним попередженням у редакторі й runtime-лозі; deployment має
+обмежити доступ мережею, firewall або ingress policy. Це замінює початкове рішення PRM-EXP-2 не використовувати
+`httpNode`; режими dedicated port і `httpAdmin` залишаються як альтернативи.
 
 **В7. Нода `metric` не використовує `k.onInput` kit.** У kit 1.1.0 `onInput` при вимкненій палітрі завершує
 повідомлення без `send`, а при переповненні черги віддає помилку; це суперечить PRM-MET-6. Нода `metric` має власний

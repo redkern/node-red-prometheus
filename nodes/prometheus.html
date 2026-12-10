@@ -24,6 +24,12 @@
         return true;
     }
 
+    function validEndpointPath(value) {
+        return typeof value === "string" && value.length <= 200 &&
+            /^\/[A-Za-z0-9._~-]+(?:\/[A-Za-z0-9._~-]+)*$/.test(value) &&
+            value.split("/").every(function (segment) { return segment !== "." && segment !== ".."; });
+    }
+
     RED.nodes.registerType("redkern-prom-metric-config", {
         category: "config",
         defaults: {
@@ -222,7 +228,9 @@
         outputs: 0,
         defaults: {
             name: { value: "" },
-            mode: { value: "internal" },
+            mode: { value: "httpNode" },
+            path: { value: "/redkernMetrics", validate: validEndpointPath },
+            authType: { value: "none" },
             includeGlobalRegistry: { value: false },
             defaultMetrics: { value: true },
             prefix: { value: "nodered_", validate: function (v) { return v === "" || METRIC_NAME.test(v); } },
@@ -231,17 +239,23 @@
         paletteLabel: function () { return this._(NS + "paletteLabel.exporter"); },
         label: function () {
             if (this.name) { return this.name; }
-            return this.mode === "admin" ? this._(NS + "label.exporterAdmin") : this._(NS + "label.exporterPort", { port: 9550 });
+            if (this.mode === "admin") { return this._(NS + "label.exporterAdmin"); }
+            if (this.mode === "httpNode") { return this._(NS + "label.exporterHttpNode", { path: this.path || "/redkernMetrics" }); }
+            return this._(NS + "label.exporterPort", { port: 9550 });
         },
         labelStyle: function () { return this.name ? "node_label_italic" : ""; },
         oneditprepare: function () {
             function refresh() {
                 var internal = $("#node-input-mode").val() === "internal";
+                var httpNode = $("#node-input-mode").val() === "httpNode";
                 $(".redkern-prom-internal").toggle(internal);
-                $(".redkern-prom-admin").toggle(!internal);
+                $(".redkern-prom-admin").toggle($("#node-input-mode").val() === "admin");
+                $(".redkern-prom-httpNode").toggle(httpNode);
+                $(".redkern-prom-bearer").toggle(httpNode && $("#node-input-authType").val() === "bearer");
+                $(".redkern-prom-no-auth").toggle(httpNode && $("#node-input-authType").val() === "none");
                 $(".redkern-prom-defaults").toggle($("#node-input-defaultMetrics").prop("checked"));
             }
-            $("#node-input-mode, #node-input-defaultMetrics").on("change", refresh);
+            $("#node-input-mode, #node-input-authType, #node-input-defaultMetrics").on("change", refresh);
             refresh();
         }
     });
@@ -383,10 +397,25 @@
     <div class="form-row">
         <label for="node-input-mode"><i class="fa fa-share-alt"></i> <span data-i18n="redkern-prom.field.mode"></span></label>
         <select id="node-input-mode">
+            <option value="httpNode" data-i18n="redkern-prom.mode.httpNode"></option>
             <option value="internal" data-i18n="redkern-prom.mode.internal"></option>
             <option value="admin" data-i18n="redkern-prom.mode.admin"></option>
         </select>
     </div>
+    <div class="form-row redkern-prom-httpNode">
+        <label for="node-input-path"><span data-i18n="redkern-prom.field.path"></span></label>
+        <input type="text" id="node-input-path" data-i18n="[placeholder]redkern-prom.placeholder.path">
+    </div>
+    <div class="form-row redkern-prom-httpNode">
+        <label for="node-input-authType"><span data-i18n="redkern-prom.field.authType"></span></label>
+        <select id="node-input-authType">
+            <option value="none" data-i18n="redkern-prom.auth.none"></option>
+            <option value="bearer" data-i18n="redkern-prom.auth.bearer"></option>
+        </select>
+    </div>
+    <div class="form-tips redkern-prom-no-auth" data-i18n="redkern-prom.hint.noAuth"></div>
+    <div class="form-tips redkern-prom-bearer" data-i18n="redkern-prom.hint.bearer"></div>
+    <div class="form-tips redkern-prom-httpNode" data-i18n="redkern-prom.hint.httpNode"></div>
     <div class="form-tips redkern-prom-internal" data-i18n="redkern-prom.hint.port"></div>
     <div class="form-tips redkern-prom-admin" data-i18n="redkern-prom.hint.admin"></div>
     <div class="form-tips redkern-prom-internal" data-i18n="redkern-prom.hint.token"></div>

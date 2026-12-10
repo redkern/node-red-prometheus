@@ -8,7 +8,8 @@
       "metric": "metric",
       "metricConfig": "metric config",
       "exporterPort": "exporter :__port__",
-      "exporterAdmin": "exporter (admin)"
+      "exporterAdmin": "exporter (admin)",
+      "exporterHttpNode": "exporter :__path__"
     },
     "inputLabel": "message",
     "outputLabel": "same message",
@@ -44,6 +45,8 @@
       "timer": "Timer key",
       "labels": "Extra labels",
       "mode": "Serve on",
+      "path": "Endpoint path",
+      "authType": "Authentication",
       "includeGlobalRegistry": "Include Prometheus client global registry",
       "defaultMetrics": "Collect default metrics",
       "prefix": "Prefix",
@@ -64,8 +67,13 @@
       "stopTimer": "Stop timer and observe"
     },
     "mode": {
+      "httpNode": "Node-RED HTTP port",
       "internal": "Dedicated port",
       "admin": "Node-RED admin API"
+    },
+    "auth": {
+      "none": "None",
+      "bearer": "Bearer token"
     },
     "unit": {
       "seconds": "seconds",
@@ -78,7 +86,8 @@
       "percentiles": "0.5, 0.9, 0.99",
       "timer": "defaults to the metric config id",
       "label": "label",
-      "values": "comma-separated values"
+      "values": "comma-separated values",
+      "path": "/redkernMetrics"
     },
     "hint": {
       "metricName": "Changing the name, type, labels or buckets resets the metric's series.",
@@ -89,6 +98,9 @@
       "token": "Requires REDKERN_PROM_METRICS_TOKEN: Prometheus sends it as Authorization: Bearer. Without it the exporter stays red; use the admin API mode instead.",
       "port": "Kit internal listener on port 9550 (REDKERN_PROM_INTERNAL_PORT), path /redkern/prom/metrics.",
       "admin": "Served at <httpAdminRoot>/redkern/prom/metrics with permission redkern.prom.read; requires adminAuth.",
+      "httpNode": "Served on the Node-RED HTTP node port (normally 1880) at the path above.",
+      "noAuth": "Not recommended: anyone who can reach this endpoint can read metrics. Restrict access with a private network, firewall, or ingress policy.",
+      "bearer": "Requires REDKERN_PROM_METRICS_TOKEN or redkernPromExporterMetricsToken in settings.js. Send it as Authorization: Bearer <token>.",
       "hostLabel": "Duplicates the pod label added by Kubernetes service discovery; enable only for dashboards that query host."
     },
     "button": {

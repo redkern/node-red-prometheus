@@ -52,10 +52,15 @@
 </script>
 
 <script type="text/html" data-help-name="redkern-prom-exporter">
-    <p>Serves <code>/metrics</code> for Prometheus: this palette's metrics, default Node.js metrics and the metrics of other redkern palettes.</p>
+    <p>Serves metrics for Prometheus: this palette's metrics, default Node.js metrics and the metrics of other redkern palettes.</p>
     <h3>Details</h3>
-    <p><b>Dedicated port</b> (default): the kit internal listener on port 9550 (<code>REDKERN_PROM_INTERNAL_PORT</code>)
-       at <code>/redkern/prom/metrics</code>. The public <code>httpNode</code> port is never used.</p>
+    <p><b>Node-RED HTTP port</b> (default): serves on the Node-RED HTTP node port (normally 1880) at the configured path
+       (default <code>/redkernMetrics</code>). Choose <b>None</b> or <b>Bearer token</b> authentication.</p>
+    <p>Unauthenticated mode is not recommended. Anyone who can reach the endpoint can read metrics; restrict access
+       with a private network, firewall, or ingress policy. Bearer authentication uses
+       <code>REDKERN_PROM_METRICS_TOKEN</code> or <code>redkernPromExporterMetricsToken</code> in settings.js.</p>
+    <p><b>Dedicated port</b>: the kit internal listener on port 9550 (<code>REDKERN_PROM_INTERNAL_PORT</code>)
+       at <code>/redkern/prom/metrics</code>. It requires <code>REDKERN_PROM_METRICS_TOKEN</code>.</p>
     <p>Authentication: Prometheus sends <code>Authorization: Bearer &lt;token&gt;</code> with the value of
        <code>REDKERN_PROM_METRICS_TOKEN</code> (32-4096 printable characters, not reused by other routes).
        Without it the exporter stays red in this mode.</p>

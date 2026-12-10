@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
-const { getPalette } = require('../../lib/palette.js');
+const { getPalette, hasBearerToken } = require('../../lib/palette.js');
 
 function fakeRED() {
   const warnings = [];
@@ -127,4 +127,47 @@ test('the metrics token can be read from settings.js', () => {
   const blank = fakeRED();
   blank.settings.redkernPromExporterMetricsToken = '  ';
   assert.equal(getPalette(blank).tokenConfigured, false);
+});
+
+test('bearer authorization requires an exact token match', () => {
+  const token = 'x'.repeat(40);
+  assert.equal(hasBearerToken(`Bearer ${token}`, token), true);
+  assert.equal(hasBearerToken(`Bearer ${'y'.repeat(40)}`, token), false);
+  assert.equal(hasBearerToken(`Basic ${token}`, token), false);
+  assert.equal(hasBearerToken(undefined, token), false);
+  assert.equal(hasBearerToken(`Bearer ${token}`, undefined), false);
+});
+
+test('httpNode middleware logs render errors and only sends 500 before headers are sent', async () => {
+  const RED = fakeRED();
+  let middleware;
+  RED.httpNode = { use(handler) { middleware = handler; } };
+  const palette = getPalette(RED);
+  assert.equal(palette.installHttpNodeEndpoint(), true);
+  assert.equal(palette.installHttpNodeEndpoint(), true);
+  assert.equal(palette.claimExporter('e1', {
+    mode: 'httpNode',
+    path: '/redkernMetrics',
+    authType: 'none',
+    defaultMetrics: false,
+    includeGlobalRegistry: false
+  }), true);
+  palette.metrics.metrics = () => Promise.reject(new Error('registry unavailable'));
+
+  const response = {
+    headersSent: false,
+    statusCode: undefined,
+    status(code) { this.statusCode = code; return this; },
+    set() { return this; },
+    send() {},
+    end() {}
+  };
+  middleware({ path: '/redkernMetrics', headers: {} }, response, () => assert.fail('unexpected next'));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(response.statusCode, 500);
+
+  const headersAlreadySent = { ...response, headersSent: true, statusCode: undefined };
+  middleware({ path: '/redkernMetrics', headers: {} }, headersAlreadySent, () => assert.fail('unexpected next'));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(headersAlreadySent.statusCode, undefined);
 });

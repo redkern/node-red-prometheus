@@ -15,6 +15,7 @@ const PORT = 19650;
 const URL = `http://127.0.0.1:${PORT}/redkern/prom/metrics`;
 const TOKEN = 't'.repeat(40);
 const statuses = new Map();
+let registeredHttpNode;
 const originalStatus = Node.prototype.status;
 Node.prototype.status = function (status) {
   statuses.set(this.id, status);
@@ -38,6 +39,32 @@ function metricNode(overrides = {}) {
 const exporter = (overrides = {}) => ({ id: 'e1', type: 'redkern-prom-exporter', z: 'f1', mode: 'internal', defaultMetrics: true, prefix: 'nodered_', hostLabel: false, ...overrides });
 const out = { id: 'out', type: 'helper', z: 'f1' };
 
+function registerPromNodes(RED) {
+  registeredHttpNode = RED.httpNode;
+  return promNodes(RED);
+}
+
+function registerPromNodesWithoutHttpNode(RED) {
+  const registerType = RED.nodes.registerType;
+  RED.nodes.registerType = function (type, constructor, ...args) {
+    if (type !== 'redkern-prom-exporter') return registerType.call(this, type, constructor, ...args);
+    return registerType.call(this, type, function (config) {
+      const use = RED.httpNode.use;
+      RED.httpNode.use = undefined;
+      try {
+        return constructor.call(this, config);
+      } finally {
+        RED.httpNode.use = use;
+      }
+    }, ...args);
+  };
+  try {
+    return registerPromNodes(RED);
+  } finally {
+    RED.nodes.registerType = registerType;
+  }
+}
+
 async function scrape(headers = AUTH) {
   for (let attempt = 0; attempt < 40; attempt += 1) {
     try {
@@ -48,6 +75,16 @@ async function scrape(headers = AUTH) {
     }
   }
   throw new Error('exporter did not open its port');
+}
+
+async function withHttpNodeServer(run) {
+  const server = registeredHttpNode.listen(0, '127.0.0.1');
+  await new Promise((resolve) => server.once('listening', resolve));
+  try {
+    return await run(`http://127.0.0.1:${server.address().port}`);
+  } finally {
+    await new Promise((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
+  }
 }
 
 function sleep(ms) {
@@ -68,6 +105,7 @@ test.before(() => new Promise((resolve) => helper.startServer(resolve)));
 test.after(() => new Promise((resolve) => helper.stopServer(resolve)));
 test.afterEach(async () => {
   await helper.unload();
+  registeredHttpNode = undefined;
   statuses.clear();
   helper.settings({});
 });
@@ -214,6 +252,92 @@ test('PRM-EXP-5: a second exporter is red and the first keeps the port', async (
   await sleep(300);
   assert.equal(statuses.get('e2').fill, 'red');
   assert.equal((await scrape()).status, 200);
+});
+
+test('PRM-EXP: default httpNode path serves aggregated metrics without authorization', async () => {
+  const defaultExporter = exporter({ authType: 'none' });
+  delete defaultExporter.mode;
+  await helper.load(registerPromNodes, [
+    tab,
+    counterConfig({ labelNames: '' }),
+    metricNode({ labels: [] }),
+    out,
+    defaultExporter
+  ]);
+  const received = collect(helper.getNode('out'), 1);
+  helper.getNode('m1').receive({ payload: 1 });
+  await received;
+
+  const events = helper._events || helper._RED.events;
+  events.emit('redkern:metrics:register', {
+    version: 1,
+    sourceId: 'gateway-http-node-test',
+    domain: 'gateway',
+    contentType: 'text/plain; version=0.0.4; charset=utf-8',
+    metrics: () => 'redkern_gateway_up 1\n'
+  });
+  await withHttpNodeServer(async (baseUrl) => {
+    const response = await fetch(`${baseUrl}/redkernMetrics`);
+    const text = await response.text();
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get('content-type'), /^text\/plain; .*version=0\.0\.4/);
+    assert.match(response.headers.get('content-type'), /charset=utf-8/);
+    assert.match(text, /^it_events_total 1$/m);
+    assert.match(text, /^redkern_gateway_up 1$/m);
+    assert.match(text, /^nodered_process_cpu_user_seconds_total /m);
+  });
+});
+
+test('PRM-EXP: httpNode bearer mode protects the configured path', async () => {
+  await helper.load(registerPromNodes, [
+    tab,
+    exporter({ mode: 'httpNode', path: '/ops/metrics', authType: 'bearer' })
+  ]);
+  await withHttpNodeServer(async (baseUrl) => {
+    assert.equal((await fetch(`${baseUrl}/ops/metrics`)).status, 401);
+    assert.equal((await fetch(`${baseUrl}/ops/metrics`, {
+      headers: { authorization: 'Bearer wrong-token-wrong-token-wrong-token' }
+    })).status, 401);
+    const authorized = await fetch(`${baseUrl}/ops/metrics`, { headers: AUTH });
+    assert.equal(authorized.status, 200);
+    assert.match(await authorized.text(), /^nodered_process_cpu_user_seconds_total /m);
+    assert.equal((await fetch(`${baseUrl}/metrics`)).status, 404);
+  });
+});
+
+test('httpNode exporter rejects invalid authentication and endpoint paths', async () => {
+  await helper.load(promNodes, [
+    tab,
+    exporter({ id: 'invalidMode', mode: 'unknown' }),
+    exporter({ id: 'invalidAuth', mode: 'httpNode', authType: 'basic' }),
+    exporter({ id: 'invalidPath', mode: 'httpNode', path: 'metrics' })
+  ]);
+  assert.equal(statuses.get('invalidMode').fill, 'red');
+  assert.equal(statuses.get('invalidAuth').fill, 'red');
+  assert.equal(statuses.get('invalidPath').fill, 'red');
+});
+
+test('httpNode bearer mode requires a configured token', async () => {
+  const token = process.env.REDKERN_PROM_METRICS_TOKEN;
+  delete process.env.REDKERN_PROM_METRICS_TOKEN;
+  try {
+    await helper.load(promNodes, [
+      tab,
+      exporter({ id: 'tokenless', mode: 'httpNode', authType: 'bearer' })
+    ]);
+  } finally {
+    if (token === undefined) delete process.env.REDKERN_PROM_METRICS_TOKEN;
+    else process.env.REDKERN_PROM_METRICS_TOKEN = token;
+  }
+  assert.equal(statuses.get('tokenless').fill, 'red');
+});
+
+test('httpNode exporter reports when the Node-RED HTTP node is unavailable', async () => {
+  await helper.load(registerPromNodesWithoutHttpNode, [
+    tab,
+    exporter({ id: 'unavailable', mode: 'httpNode' })
+  ]);
+  assert.equal(statuses.get('unavailable').fill, 'red');
 });
 
 test('PRM-EXP-4: the kit listener requires the metrics token; without it the exporter is red and no port opens', async () => {
@@ -426,7 +550,7 @@ test('minimal node configs fall back to defaults; undeclared labels are ignored 
     { id: 'mNoMetric', type: 'redkern-prom-metric', z: 'f1', wires: [['out']] },
     { id: 'mBare', type: 'redkern-prom-metric', z: 'f1', metric: 'bare', labels: 'nope', wires: [['out']] },
     out,
-    { id: 'e1', type: 'redkern-prom-exporter', z: 'f1' }
+    { id: 'e1', type: 'redkern-prom-exporter', z: 'f1', mode: 'internal' }
   ]);
   const received = collect(helper.getNode('out'), 8);
   helper.getNode('mDefault').receive({});

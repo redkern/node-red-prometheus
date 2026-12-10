@@ -230,20 +230,51 @@ module.exports = function (RED) {
     const node = this;
     const k = rk.bind(node);
     k.onClose(palette.acquire());
-    const mode = config.mode === 'admin' ? 'admin' : 'internal';
+    const mode = config.mode === undefined ? 'httpNode' : config.mode;
     const prefix = config.prefix === undefined ? 'nodered_' : String(config.prefix);
+    const path = config.path === undefined ? '/redkernMetrics' : String(config.path);
+    const authType = config.authType === undefined ? 'none' : config.authType;
     const options = {
       mode,
+      path,
+      authType,
       defaultMetrics: config.defaultMetrics !== false,
       prefix,
       hostLabel: config.hostLabel === true,
       includeGlobalRegistry: config.includeGlobalRegistry === true
     };
     if (!rk.enabled) return;
+    if (!['httpNode', 'admin', 'internal'].includes(mode)) {
+      k.log.error(`Unsupported exporter mode: ${mode}`, { key: 'INVALID_EXPORTER_MODE' });
+      k.status('error', 'invalid mode');
+      return;
+    }
     if (!PREFIX.test(prefix)) {
       k.log.error('Default metrics prefix must be a valid Prometheus name prefix', { key: 'INVALID_PREFIX' });
       k.status('error', 'invalid prefix');
       return;
+    }
+    if (mode === 'httpNode') {
+      if (!['none', 'bearer'].includes(authType)) {
+        k.log.error(`Unsupported endpoint authentication: ${authType}`, { key: 'INVALID_ENDPOINT_AUTH' });
+        k.status('error', 'invalid authentication');
+        return;
+      }
+      if (!isValidEndpointPath(path)) {
+        k.log.error('Metrics endpoint path must be an absolute URL path without query, fragment, or empty segments', { key: 'INVALID_ENDPOINT_PATH' });
+        k.status('error', 'invalid endpoint path');
+        return;
+      }
+      if (authType === 'bearer' && !palette.tokenConfigured) {
+        k.log.error('Bearer authentication needs REDKERN_PROM_METRICS_TOKEN or redkernPromExporterMetricsToken in settings.js', { key: 'TOKEN_REQUIRED' });
+        k.status('error', 'token required');
+        return;
+      }
+      if (!palette.installHttpNodeEndpoint()) {
+        k.log.error('Node-RED httpNode endpoint is unavailable', { key: 'HTTP_NODE_UNAVAILABLE' });
+        k.status('error', 'httpNode unavailable');
+        return;
+      }
     }
     if (!palette.claimExporter(node.id, options)) {
       k.log.error('Another redkern-prom-exporter is already active on this Node-RED instance', { key: 'DUPLICATE_EXPORTER' });
@@ -251,6 +282,15 @@ module.exports = function (RED) {
       return;
     }
     k.onClose(() => palette.releaseExporter(node.id));
+
+    if (mode === 'httpNode' && authType === 'none') {
+      k.log.warn(`The ${path} endpoint has no authentication; restrict access with network policy or a private ingress`, { key: 'PUBLIC_METRICS_NO_AUTH' });
+    }
+
+    if (mode === 'httpNode') {
+      k.status('ok', `httpNode ${path}`);
+      return;
+    }
 
     if (mode === 'admin') {
       if (!palette.adminRoute.available) {
@@ -274,6 +314,13 @@ module.exports = function (RED) {
   }
   RED.nodes.registerType(TYPE_EXPORTER, ExporterNode);
 };
+
+function isValidEndpointPath(path) {
+  return typeof path === 'string'
+    && path.length <= 200
+    && /^\/[A-Za-z0-9._~-]+(?:\/[A-Za-z0-9._~-]+)*$/.test(path)
+    && !path.split('/').some((segment) => segment === '.' || segment === '..');
+}
 
 function splitList(value) {
   if (Array.isArray(value)) return value.map(String).map((item) => item.trim()).filter(Boolean);
@@ -334,4 +381,4 @@ function evaluateProperty(RED, node, value, type, msg) {
   return RED.util.evaluateNodeProperty(value, valueType, node, msg);
 }
 
-module.exports.internals = { splitList, parseLimit, parseAllowlist, toLabelValue, timersOf, evaluateProperty };
+module.exports.internals = { splitList, parseLimit, parseAllowlist, toLabelValue, timersOf, evaluateProperty, isValidEndpointPath };
